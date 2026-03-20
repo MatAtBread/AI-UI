@@ -15,7 +15,7 @@ const logNode = DEBUG
         ? 'outerHTML' in n ? n.outerHTML : `${n.textContent} ${n.nodeName}`
         : String(n))
     : (n) => undefined;
-let idCount = 0;
+let idCount = (Math.floor(Math.random() * 1e9 + 1e9)) | 0;
 const standandTags = [
     "a", "abbr", "address", "area", "article", "aside", "audio", "b", "base", "bdi", "bdo", "blockquote", "body", "br", "button",
     "canvas", "caption", "cite", "code", "col", "colgroup", "data", "datalist", "dd", "del", "details", "dfn", "dialog", "div",
@@ -256,10 +256,8 @@ export const tag = function (_1, _2, _3) {
                         const msg = "Element(s) have been removed from the document: "
                             + replacement.nodes.map(logNode).join('\n')
                             + insertionStack;
-                        // @ts-ignore: release reference for GC
                         replacement.nodes = null;
                         ap.return?.(new Error(msg));
-                        // @ts-ignore: release reference for GC
                         ap = null;
                         return true;
                     }
@@ -326,9 +324,7 @@ export const tag = function (_1, _2, _3) {
                         }
                         else
                             console.warn("Can't report error", errorValue, replacement.nodes?.map(logNode));
-                        // @ts-ignore: release reference for GC
                         replacement.nodes = null;
-                        // @ts-ignore: release reference for GC
                         ap = null;
                     });
                 })();
@@ -624,7 +620,7 @@ export const tag = function (_1, _2, _3) {
         const instanceDefinition = (typeof _overrides !== 'function')
             ? (instance) => Object.assign({}, _overrides, instance)
             : _overrides;
-        const uniqueTagID = Date.now().toString(36) + (idCount++).toString(36) + Math.random().toString(36).slice(2);
+        const uniqueTagID = (idCount++).toString(36) + Math.random().toString(36).slice(2);
         const staticExtensions = instanceDefinition({ [UniqueID]: uniqueTagID });
         /* "Statically" create any styles required by this widget */
         if (staticExtensions.styles) {

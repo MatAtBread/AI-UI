@@ -84,7 +84,7 @@ export interface TagLoader {
   <Tags extends string, Q extends object>(nameSpace: string, tags: Tags[], options?: TagFunctionOptions<Q>): Record<string, TagCreator<Q & PoElementMethods & Element>> & CreateElement
 }
 
-let idCount = 0;
+let idCount = (Math.floor(Math.random() * 1e9 + 1e9)) | 0;
 const standandTags = [
   "a", "abbr", "address", "area", "article", "aside", "audio", "b", "base", "bdi", "bdo", "blockquote", "body", "br", "button",
   "canvas", "caption", "cite", "code", "col", "colgroup", "data", "datalist", "dd", "del", "details", "dfn", "dialog", "div",
@@ -356,11 +356,9 @@ export const tag = <TagLoader>function <Tags extends string,
             const msg = "Element(s) have been removed from the document: "
               + replacement.nodes.map(logNode).join('\n')
               + insertionStack;
-            // @ts-ignore: release reference for GC
-            replacement.nodes = null;
+            replacement.nodes = null!;
             ap.return?.(new Error(msg));
-            // @ts-ignore: release reference for GC
-            ap = null;
+            ap = null!;
             return true;
           }
           return false;
@@ -431,10 +429,8 @@ export const tag = <TagLoader>function <Tags extends string,
               n.slice(1).forEach(e => e?.remove());
             }
             else console.warn("Can't report error", errorValue, replacement.nodes?.map(logNode));
-            // @ts-ignore: release reference for GC
-            replacement.nodes = null;
-            // @ts-ignore: release reference for GC
-            ap = null;
+            replacement.nodes = null!;
+            ap = null!;
           });
         })();
 
@@ -725,7 +721,7 @@ export const tag = <TagLoader>function <Tags extends string,
       ? (instance: Instance) => Object.assign({}, _overrides, instance)
       : _overrides
 
-    const uniqueTagID = Date.now().toString(36) + (idCount++).toString(36) + Math.random().toString(36).slice(2);
+    const uniqueTagID = (idCount++).toString(36) + Math.random().toString(36).slice(2);
     const staticExtensions: Overrides = instanceDefinition({ [UniqueID]: uniqueTagID });
     /* "Statically" create any styles required by this widget */
     if (staticExtensions.styles) {

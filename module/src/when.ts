@@ -95,7 +95,7 @@ interface EventObservation<EventName extends keyof GlobalEventHandlersEventMap> 
   includeChildren: boolean;
 }
 
-const eventObservations = new WeakMap<DocumentFragment | Document, Map<keyof WhenEvents, Map<Element | DocumentFragment | Document, Set<EventObservation<keyof GlobalEventHandlersEventMap>>>>>();
+const eventObservations = new WeakMap<DocumentFragment | Document, Map<keyof WhenEvents, WeakMap<Element | DocumentFragment | Document, Set<EventObservation<keyof GlobalEventHandlersEventMap>>>>>();
 
 function docEventHandler<EventName extends keyof GlobalEventHandlersEventMap>(this: DocumentFragment | Document, ev: GlobalEventHandlersEventMap[EventName]) {
   if (!eventObservations.has(this))
@@ -177,7 +177,7 @@ function whenEvent<EventName extends string>(container: Element, what: IsValidWh
       passive: true,
       capture: true
     });
-    eventObservations.get(container.ownerDocument)!.set(eventName, new Map());
+    eventObservations.get(container.ownerDocument)!.set(eventName, new WeakMap());
   }
 
   const observations = eventObservations.get(container.ownerDocument)!.get(eventName)!;

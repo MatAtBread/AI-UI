@@ -512,7 +512,6 @@ function resolveSync(v, then, except) {
 export function filterMap(source, fn, initialValue = Ignore, prev = Ignore) {
     let ai;
     function done(v) {
-        // @ts-ignore - remove references for GC
         ai = fai = null;
         prev = Ignore;
         return { done: true, value: v?.value };
@@ -557,7 +556,7 @@ export function filterMap(source, fn, initialValue = Ignore, prev = Ignore) {
                         }).catch(ex => {
                             // The callback threw
                             prev = Ignore; // Remove reference for GC
-                            const sourceResponse = ai.throw?.(ex) ?? ai.return?.(ex);
+                            const sourceResponse = ai?.throw?.(ex) ?? ai?.return?.(ex);
                             // Terminate the source (ai) and consumer (reject)
                             if (isPromiseLike(sourceResponse))
                                 sourceResponse.then(reject, reject);
@@ -606,7 +605,6 @@ function multi() {
         if (it)
             current?.resolve(it);
         if (it?.done) {
-            // @ts-ignore: release reference
             current = null;
         }
         else {
@@ -616,7 +614,6 @@ function multi() {
                     .then(step)
                     .catch(error => {
                     current?.reject({ done: true, value: error });
-                    // @ts-ignore: release reference
                     current = null;
                 });
             }
@@ -627,7 +624,6 @@ function multi() {
     }
     function done(v) {
         const result = { done: true, value: v?.value };
-        // @ts-ignore: remove references for GC
         ai = mai = current = null;
         return result;
     }

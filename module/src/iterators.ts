@@ -685,8 +685,7 @@ export function filterMap<U extends PartialIterable, R>(source: U,
 ): AsyncExtraIterable<R> {
   let ai: AsyncIterator<HelperAsyncIterable<U>>;
   function done(v: IteratorResult<HelperAsyncIterator<Required<U>[typeof Symbol.asyncIterator]>, any> | undefined){
-    // @ts-ignore - remove references for GC
-    ai = fai = null;
+    ai = fai = null!;
     prev = Ignore;
     return { done: true, value: v?.value }
   }
@@ -735,7 +734,7 @@ export function filterMap<U extends PartialIterable, R>(source: U,
             ).catch(ex => {
               // The callback threw
               prev = Ignore; // Remove reference for GC
-              const sourceResponse = ai.throw?.(ex) ?? ai.return?.(ex);
+              const sourceResponse = ai?.throw?.(ex) ?? ai?.return?.(ex);
               // Terminate the source (ai) and consumer (reject)
               if (isPromiseLike(sourceResponse)) sourceResponse.then(reject, reject);
               else reject({ done: true, value: sourceResponse })
@@ -791,8 +790,7 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
   function step(it?: IteratorResult<T, any>) {
     if (it) current?.resolve(it);
     if (it?.done) {
-      // @ts-ignore: release reference
-      current = null;
+      current = null!;
     } else {
       current = deferred<IteratorResult<T>>();
       if (ai) {
@@ -800,8 +798,7 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
           .then(step)
           .catch(error => {
             current?.reject({ done: true, value: error });
-            // @ts-ignore: release reference
-            current = null;
+            current = null!;
           });
         } else {
           current.resolve({ done: true, value: undefined });
@@ -811,8 +808,7 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
 
   function done(v: IteratorResult<HelperAsyncIterator<Required<U>[typeof Symbol.asyncIterator]>, any> | undefined) {
     const result = { done: true, value: v?.value };
-    // @ts-ignore: remove references for GC
-    ai = mai = current = null;
+    ai = mai = current = null!;
     return result;
   }
 

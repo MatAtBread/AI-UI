@@ -78,7 +78,7 @@ function whenEvent(container, what) {
             passive: true,
             capture: true
         });
-        eventObservations.get(container.ownerDocument).set(eventName, new Map());
+        eventObservations.get(container.ownerDocument).set(eventName, new WeakMap());
     }
     const observations = eventObservations.get(container.ownerDocument).get(eventName);
     if (!observations.has(container))
