@@ -1,0 +1,10 @@
+[
+  [1,"A","click on x"],
+  [2,"B","click on x"],
+  [3,"A after B left","click on x"],
+  [4,"C after A and B left","click on x"],
+  [5,"F","click on y"],
+  [6,"M","click on x2"],
+  [7,"L","click on late"],
+  [8,"R after removal","timeout"]
+]

@@ -1,7 +1,9 @@
 import { isPromiseLike } from './deferred.js';
 import { Ignore, asyncIterator, defineIterableProperty, isAsyncIter } from './iterators.js';
+import type { IterableBacklog } from './iterators.js';
 import { WhenParameters, WhenReturn, when } from './when.js';
 import { DEBUG, console, timeOutWarn } from './debug.js';
+import { isNode, isElement, isHTMLElement } from './dom.js';
 import type { ChildTags, Constructed, Instance, Overrides, TagCreationOptions, TagCreator, TagCreatorFunction, ExtendTagFunctionInstance, ExtendTagFunction } from './tags.js';
 import { callStackSymbol } from './tags.js';
 
@@ -16,7 +18,7 @@ const trackLegacy = Symbol("onRemovalFromDOM");
 const aiuiExtendedTagStyles = "--ai-ui-extended-tag-styles";
 
 const logNode = DEBUG
-? ((n: any) => n instanceof Node
+? ((n: any) => isNode(n)
   ? 'outerHTML' in n ? n.outerHTML : `${n.textContent} ${n.nodeName}`
   : String(n))
 : (n: Node) => undefined;
@@ -24,9 +26,16 @@ const logNode = DEBUG
 /* A holder for commonProperties specified when `tag(...p)` is invoked, which are always
   applied (mixed in) when an element is created */
 export interface TagFunctionOptions<OtherMembers extends Record<string | symbol, any> = {}> {
-  commonProperties?: OtherMembers | undefined
+  /** Members added to every element created by these tag functions. Within its methods and accessors, `this` is the element */
+  commonProperties?: (OtherMembers & ThisType<Element & PoElementMethods & OtherMembers>) | undefined
   document?: Document
   ErrorTag?: TagCreatorFunction<Element & { error: any }>
+  /** How values assigned to `iterable` properties are held until a consumer reads them. See guide/prototype.md */
+  iterableBacklog?: IterableBacklog
+  /** Share one DOM removal tracker (and MutationObserver) with every other tag() call for the same document that also sets this option. See guide/api-reference.md */
+  sharedRemovalTracking?: boolean
+  /** When DEBUG is off, terminate the source of dynamic content removed from the DOM with a single shared Error, rather than creating one each time. See guide/api-reference.md */
+  sharedRemovalError?: boolean
   /** @deprecated - legacy support */
   enableOnRemovedFromDOM?: boolean
 }
@@ -58,7 +67,8 @@ export interface CreateElement {
 
 /* The interface that creates a set of TagCreators for the specified DOM tags */
 export interface TagLoader {
-  nodes(...c: ChildTags[]): (Node | (/*P &*/ (Element & PoElementMethods)))[];
+  /** Builds DOM nodes from ChildTags, using the document and options of the most recent call to tag() without a namespace */
+  nodes(...c: ChildTags[]): IterableIterator<ChildNode, void, unknown>;
   UniqueID: typeof UniqueID
 
   /*
@@ -81,10 +91,10 @@ export interface TagLoader {
   <Tags extends keyof HTMLElementTagNameMap, Q extends object>(options: TagFunctionOptions<Q>): { [k in Lowercase<Tags>]: TagCreator<Q & PoElementMethods & HTMLElementTagNameMap[k]> } & CreateElement
   <Tags extends keyof HTMLElementTagNameMap, Q extends object>(tags: Tags[], options: TagFunctionOptions<Q>): { [k in Lowercase<Tags>]: TagCreator<Q & PoElementMethods & HTMLElementTagNameMap[k]> } & CreateElement
   <Tags extends string, Q extends object>(nameSpace: null | undefined | '', tags: Tags[], options?: TagFunctionOptions<Q>): { [k in Tags]: TagCreator<Q & PoElementMethods & HTMLElement> } & CreateElement
-  <Tags extends string, Q extends object>(nameSpace: string, tags: Tags[], options?: TagFunctionOptions<Q>): Record<string, TagCreator<Q & PoElementMethods & Element>> & CreateElement
+  <Tags extends string, Q extends object>(nameSpace: string, tags: Tags[], options?: TagFunctionOptions<Q>): { [k in Tags]: TagCreator<Q & PoElementMethods & Element> } & Record<string, TagCreator<Q & PoElementMethods & Element>> & CreateElement
 }
 
-let idCount = 0;
+let idCount = (Math.floor(Math.random() * 1e9 + 1e9)) | 0;
 const standandTags = [
   "a", "abbr", "address", "area", "article", "aside", "audio", "b", "base", "bdi", "bdo", "blockquote", "body", "br", "button",
   "canvas", "caption", "cite", "code", "col", "colgroup", "data", "datalist", "dd", "del", "details", "dfn", "dialog", "div",
@@ -111,9 +121,7 @@ function isChildTag(x: any): x is ChildTags {
   return typeof x === 'string'
     || typeof x === 'number'
     || typeof x === 'boolean'
-    || x instanceof Node
-    || x instanceof NodeList
-    || x instanceof HTMLCollection
+    || isNode(x)
     || x === null
     || x === undefined
     // Can't actually test for the contained type, so we assume it's a ChildTag and let it fail at runtime
@@ -157,7 +165,7 @@ export const tag = <TagLoader>function <Tags extends string,
     return thisDoc.createComment(error instanceof Error ? error.toString() : 'Error:\n' + JSON.stringify(error, null, 2));
   }
 
-  const removedNodes = mutationTracker(thisDoc);
+  const removedNodes = options?.sharedRemovalTracking ? sharedMutationTracker(thisDoc) : mutationTracker(thisDoc);
 
   function DomPromiseContainer(label?: any) {
     return thisDoc.createComment(label? label.toString() :DEBUG
@@ -165,7 +173,7 @@ export const tag = <TagLoader>function <Tags extends string,
       : "promise")
   }
 
-  if (!document.getElementById(aiuiExtendedTagStyles)) {
+  if (!thisDoc.getElementById(aiuiExtendedTagStyles)) {
     thisDoc.head.appendChild(Object.assign(thisDoc.createElement("STYLE"), {id: aiuiExtendedTagStyles} ));
   }
 
@@ -219,8 +227,10 @@ export const tag = <TagLoader>function <Tags extends string,
             set: idsInaccessible,
             setPrototypeOf: idsInaccessible,
             getPrototypeOf() { return null },
-            isExtensible() { return false },
-            preventExtensions() { return true },
+            // The target must stay extensible, as it caches the ids and reports them as its own properties,
+            // so Proxy rules require isExtensible() to report that. defineProperty and set still refuse new members.
+            isExtensible() { return true },
+            preventExtensions: idsInaccessible,
             getOwnPropertyDescriptor(target, p) {
               if (this.get!(target, p, null))
                 return Reflect.getOwnPropertyDescriptor(target, keyFor(p));
@@ -326,7 +336,7 @@ export const tag = <TagLoader>function <Tags extends string,
         continue;
       }
 
-      if (c instanceof Node) {
+      if (isNode(c)) {
         yield c as ChildNode;
         continue;
       }
@@ -337,8 +347,16 @@ export const tag = <TagLoader>function <Tags extends string,
       // It used to be after the isAsyncIter() test, but a non-AsyncIterator *may* also be a sync iterable
       // For now, we exclude (Symbol.asyncIterator in c) in this case.
       if (c && typeof c === 'object' && Symbol.iterator in c && !(Symbol.asyncIterator in c) && c[Symbol.iterator]) {
-        for (const ch of c)
-          yield *nodes(ch);
+        for (const ch of c) {
+          // Fast paths for the commonest children, which yield exactly what `yield *nodes(ch)` would,
+          // without creating a generator per child. A thenable Node is a promise, as above.
+          if (isNode(ch) && !isPromiseLike(ch))
+            yield ch as ChildNode;
+          else if (typeof ch === 'string')
+            yield thisDoc.createTextNode(ch);
+          else
+            yield *nodes(ch);
+        }
         continue;
       }
 
@@ -353,14 +371,14 @@ export const tag = <TagLoader>function <Tags extends string,
           if (force || replacement.nodes.every(e => removedNodes.has(e))) {
             // We're done - terminate the source quietly (ie this is not an exception as it's expected, but we're done)
             replacement.nodes?.forEach(e => removedNodes.add(e));
-            const msg = "Element(s) have been removed from the document: "
-              + replacement.nodes.map(logNode).join('\n')
-              + insertionStack;
-            // @ts-ignore: release reference for GC
-            replacement.nodes = null;
-            ap.return?.(new Error(msg));
-            // @ts-ignore: release reference for GC
-            ap = null;
+            const reason = DEBUG || !options?.sharedRemovalError
+              ? new Error("Element(s) have been removed from the document: "
+                + replacement.nodes.map(logNode).join('\n')
+                + insertionStack)
+              : sharedRemovalError;
+            replacement.nodes = null!;
+            ap.return?.(reason);
+            ap = null!;
             return true;
           }
           return false;
@@ -413,10 +431,11 @@ export const tag = <TagLoader>function <Tags extends string,
                   replacement.nodes = [DomPromiseContainer()];
                 removedNodes.onRemoval(replacement.nodes, trackNodes,terminateSource);
 
+                const retained = n.length > 1 ? new Set(replacement.nodes) : undefined;
                 for (let i=0; i<n.length; i++) {
                   if (i===0)
                     n[0].replaceWith(...replacement.nodes);
-                  else if (!replacement.nodes.includes(n[i]))
+                  else if (!retained!.has(n[i]))
                     n[i].remove();
                   removedNodes.add(n[i]);
                 }
@@ -431,10 +450,8 @@ export const tag = <TagLoader>function <Tags extends string,
               n.slice(1).forEach(e => e?.remove());
             }
             else console.warn("Can't report error", errorValue, replacement.nodes?.map(logNode));
-            // @ts-ignore: release reference for GC
-            replacement.nodes = null;
-            // @ts-ignore: release reference for GC
-            ap = null;
+            replacement.nodes = null!;
+            ap = null!;
           });
         })();
 
@@ -491,8 +508,8 @@ export const tag = <TagLoader>function <Tags extends string,
                 }
                 Object.defineProperty(d, k, srcDesc);
               } else {
-                if (value instanceof Node) {
-                  console.info(`Having DOM Nodes as properties of other DOM Nodes is a bad idea as it makes the DOM tree into a cyclic graph. You should reference nodes by ID or via a collection such as .childNodes. Propety: '${k}' value: ${logNode(value)} destination: ${d instanceof Node ? logNode(d) : d}`);
+                if (isNode(value)) {
+                  console.info(`Having DOM Nodes as properties of other DOM Nodes is a bad idea as it makes the DOM tree into a cyclic graph. You should reference nodes by ID or via a collection such as .childNodes. Propety: '${k}' value: ${logNode(value)} destination: ${isNode(d) ? logNode(d) : d}`);
                   d[k] = value;
                 } else {
                   if (d[k] !== value) {
@@ -556,7 +573,7 @@ export const tag = <TagLoader>function <Tags extends string,
           });
         }
 
-        const set = isTestEnv || !(d instanceof Element) || (d instanceof HTMLElement)
+        const set = isTestEnv || !isElement(d) || isHTMLElement(d)
           ? (k: string, v: any) => { d[k] = v }
           : (k: string, v: any) => {
             if ((v === null || typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string')
@@ -674,8 +691,8 @@ export const tag = <TagLoader>function <Tags extends string,
         }
 
         function assignObject(value: any, k: string) {
-          if (value instanceof Node) {
-            console.info(`Having DOM Nodes as properties of other DOM Nodes is a bad idea as it makes the DOM tree into a cyclic graph. You should reference nodes by ID or via a collection such as .childNodes. Propety: '${k}' value: ${logNode(value)} destination: ${base instanceof Node ? logNode(base) : base}`);
+          if (isNode(value)) {
+            console.info(`Having DOM Nodes as properties of other DOM Nodes is a bad idea as it makes the DOM tree into a cyclic graph. You should reference nodes by ID or via a collection such as .childNodes. Propety: '${k}' value: ${logNode(value)} destination: ${isNode(base) ? logNode(base) : base}`);
             set(k, value);
           } else {
             // Note - if we're copying to ourself (or an array of different length),
@@ -725,11 +742,11 @@ export const tag = <TagLoader>function <Tags extends string,
       ? (instance: Instance) => Object.assign({}, _overrides, instance)
       : _overrides
 
-    const uniqueTagID = Date.now().toString(36) + (idCount++).toString(36) + Math.random().toString(36).slice(2);
+    const uniqueTagID = (idCount++).toString(36) + Math.random().toString(36).slice(2);
     const staticExtensions: Overrides = instanceDefinition({ [UniqueID]: uniqueTagID });
     /* "Statically" create any styles required by this widget */
     if (staticExtensions.styles) {
-      document.getElementById(aiuiExtendedTagStyles)?.appendChild(thisDoc.createTextNode(staticExtensions.styles + '\n'));
+      thisDoc.getElementById(aiuiExtendedTagStyles)?.appendChild(thisDoc.createTextNode(staticExtensions.styles + '\n'));
     }
 
     // "this" is the tag we're being extended from, as it's always called as: `(this).extended`
@@ -771,7 +788,7 @@ export const tag = <TagLoader>function <Tags extends string,
           console.log(`Ignoring attempt to re-define iterable property "${k}" as it could already have consumers`);
           reAssign.add(k);
         } else {
-          defineIterableProperty(e, k, tagDefinition.iterable![k as keyof typeof tagDefinition.iterable])
+          defineIterableProperty(e, k, tagDefinition.iterable![k as keyof typeof tagDefinition.iterable], options?.iterableBacklog)
         }
       });
       if (combinedAttrs[callStackSymbol] === newCallStack) {
@@ -789,9 +806,10 @@ export const tag = <TagLoader>function <Tags extends string,
         let hasInitialValues = false;
         for (const base of newCallStack) {
           if (base.iterable) for (const k of Object.keys(base.iterable)) {
-            // We don't self-assign iterables that have themselves been assigned with futures
+            // We don't self-assign iterables that were passed as attributes when the element was created: assignProps
+            // has already assigned their initial value (or the future that will supply it), unless they were re-defined
             const attrExists = !noAttrs && k in attrs;
-            if ((reAssign.has(k) && attrExists) || !(attrExists && (!isPromiseLike(attrs[k]) || !isAsyncIter(attrs[k])))) {
+            if (!attrExists || reAssign.has(k)) {
               const value = e[k as keyof typeof e]?.valueOf();
               if (value !== undefined) {
                 // @ts-ignore - some props of e (HTMLElement) are read-only, and we don't know if k is one of them.
@@ -860,7 +878,7 @@ export const tag = <TagLoader>function <Tags extends string,
 
   const createElement: CreateElement['createElement'] = (name, attrs, ...children) =>
     // @ts-ignore: Expression produces a union type that is too complex to represent.ts(2590)
-    name instanceof Node ? name
+    isNode(name) ? name
     : typeof name === 'string' && name in baseTagCreators ? baseTagCreators[name](attrs, children)
     : name === baseTagCreators.createElement ? [...nodes(...children)]
     : typeof name === 'function' ? name(attrs, children)
@@ -905,7 +923,8 @@ export const tag = <TagLoader>function <Tags extends string,
         assignProps(e, attrs);
 
         // Append any children
-        e.append(...nodes(...children));
+        if (children.length)
+          e.append(...nodes(...children));
         return e;
       }
     }
@@ -933,10 +952,23 @@ export const tag = <TagLoader>function <Tags extends string,
   return baseTagCreators;
 }
 
+/* Passed to the source of dynamic content when it is removed from the DOM, if TagFunctionOptions.sharedRemovalError is set */
+const sharedRemovalError = Object.freeze(new Error("Element(s) have been removed from the document"));
+
 /* DOM node removal logic */
 type PickByType<T, Value> = {
   [P in keyof T as T[P] extends Value | undefined ? P : never]: T[P]
 }
+
+/* One tracker per document, shared by the tag() calls that set TagFunctionOptions.sharedRemovalTracking */
+const sharedMutationTrackers = new WeakMap<Node, ReturnType<typeof mutationTracker>>();
+function sharedMutationTracker(root: Node) {
+  let tracker = sharedMutationTrackers.get(root);
+  if (!tracker)
+    sharedMutationTrackers.set(root, tracker = mutationTracker(root));
+  return tracker;
+}
+
 function mutationTracker(root: Node) {
   const tracked = new WeakSet<Node>();
   const removals: WeakMap<Node, Map<Symbol | string, (this: Node)=>void>> = new WeakMap();

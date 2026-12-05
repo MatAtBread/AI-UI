@@ -1,0 +1,16 @@
+[
+  [1,"styles in other document",true],
+  [2,"styles in global document",false],
+  [3,"foreign node as first child","<div><b>foreign</b></div>"],
+  [4,"foreign node in an array","<div>text</div>"],
+  [5,"foreign NodeList","<div><i>1</i><i>2</i></div>"],
+  [6,"createElement with a foreign node",true],
+  [7,"events from other window",["target"]],
+  [8,"foreign element in when\\(\\)",["change"]],
+  [9,"Object\\.isExtensible\\(ids\\)",true],
+  [10,"Object\\.keys\\(ids\\)",["a","b"]],
+  [11,"ids\\.a","a"],
+  [12,"Object\\.preventExtensions\\(ids\\)","threw","Error"],
+  [13,"Object\\.defineProperty\\(ids\\)","threw","Error"],
+  [14,"Object\\.isExtensible\\(ids\\) after",true]
+]

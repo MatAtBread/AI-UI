@@ -1,3 +1,4 @@
+import type { IterableBacklog } from './iterators.js';
 import { WhenParameters, WhenReturn } from './when.js';
 import type { ChildTags, TagCreator, TagCreatorFunction } from './tags.js';
 export { when, Ready } from './when.js';
@@ -5,11 +6,18 @@ export type { ChildTags, Instance, TagCreator, TagCreatorFunction } from './tags
 export * as Iterators from './iterators.js';
 export declare const UniqueID: unique symbol;
 export interface TagFunctionOptions<OtherMembers extends Record<string | symbol, any> = {}> {
-    commonProperties?: OtherMembers | undefined;
+    /** Members added to every element created by these tag functions. Within its methods and accessors, `this` is the element */
+    commonProperties?: (OtherMembers & ThisType<Element & PoElementMethods & OtherMembers>) | undefined;
     document?: Document;
     ErrorTag?: TagCreatorFunction<Element & {
         error: any;
     }>;
+    /** How values assigned to `iterable` properties are held until a consumer reads them. See guide/prototype.md */
+    iterableBacklog?: IterableBacklog;
+    /** Share one DOM removal tracker (and MutationObserver) with every other tag() call for the same document that also sets this option. See guide/api-reference.md */
+    sharedRemovalTracking?: boolean;
+    /** When DEBUG is off, terminate the source of dynamic content removed from the DOM with a single shared Error, rather than creating one each time. See guide/api-reference.md */
+    sharedRemovalError?: boolean;
     /** @deprecated - legacy support */
     enableOnRemovedFromDOM?: boolean;
 }
@@ -25,7 +33,8 @@ export interface CreateElement {
     createElement<N extends (CreateElementNodeType | CreateElementFragment)>(name: N, attrs: any, ...children: ChildTags[]): N extends CreateElementFragment ? Node[] : Node;
 }
 export interface TagLoader {
-    nodes(...c: ChildTags[]): (Node | ((Element & PoElementMethods)))[];
+    /** Builds DOM nodes from ChildTags, using the document and options of the most recent call to tag() without a namespace */
+    nodes(...c: ChildTags[]): IterableIterator<ChildNode, void, unknown>;
     UniqueID: typeof UniqueID;
     <Tags extends keyof HTMLElementTagNameMap>(): {
         [k in Lowercase<Tags>]: TagCreator<PoElementMethods & HTMLElementTagNameMap[k]>;
@@ -42,6 +51,8 @@ export interface TagLoader {
     <Tags extends string, Q extends object>(nameSpace: null | undefined | '', tags: Tags[], options?: TagFunctionOptions<Q>): {
         [k in Tags]: TagCreator<Q & PoElementMethods & HTMLElement>;
     } & CreateElement;
-    <Tags extends string, Q extends object>(nameSpace: string, tags: Tags[], options?: TagFunctionOptions<Q>): Record<string, TagCreator<Q & PoElementMethods & Element>> & CreateElement;
+    <Tags extends string, Q extends object>(nameSpace: string, tags: Tags[], options?: TagFunctionOptions<Q>): {
+        [k in Tags]: TagCreator<Q & PoElementMethods & Element>;
+    } & Record<string, TagCreator<Q & PoElementMethods & Element>> & CreateElement;
 }
 export declare const tag: TagLoader;

@@ -135,6 +135,16 @@ Check [here](./iterators-usage.md) to see how these helpers are used in action.
 
 # Helper Functions
 
+## Standalone helper functions
+Each helper below is also exported by `Iterators` as a plain function that takes the source as its first parameter: `Iterators.map`, `filter`, `unique`, `initially`, `waitFor`, `multi` and `consume` (`filterMap`, `merge` and `combine` are already in this form). They work with any async iterable, whether or not the helpers have been attached to it, and return an async iterable that does have them:
+```javascript
+const { map, consume } = Iterators;
+consume(map(plainAsyncIterable, x => x * 2), x => console.log(x));
+```
+They are particularly useful with [iterable properties](./prototype.md#iterable-async-helpers-need-a-tweak-to-pass-typescript-type-checking), as TypeScript types the helper members of an iterable property as optional, so `Iterators.map(this.count, fn)` needs no `!`, where `this.count.map!(fn)` does.
+
+The `combine` helper member includes its source as `_this`. The standalone `combine` has no implicit source: pass it in the object with the others.
+
 ## map
 ```typescript
 function map<U, R>(this: AsyncIterable<U>, mapper: (o: U, prev: R | typeof Ignore) => R | PromiseLike<R | typeof Ignore>): AsyncIterable<Awaited<R>>
@@ -278,6 +288,18 @@ This function can artibrarily insert a single yield before mapping & filtering t
 ## Async iterable "prototype"
 
 Because there is no async iterable "prototype", all these helper functions are exported via the identifier `asyncExtras`, so if necessary you can call them indirectly via `call` and `apply`. In each case, they expect `this` to be an async iterable.
+
+`iterableHelpers(obj)` adds the helpers to `obj` as own, non-enumerable properties. It works with any object that implements the AsyncIterable interface, including plain objects.
+
+### inheritHelpers
+```typescript
+function inheritHelpers(inherit: boolean): void;
+```
+By default, the async iterables created by AI-UI itself (those returned by the helpers, `merge`, `combine` and `queueIteratableIterator`) have the helpers added as own properties, just as `iterableHelpers()` does. Calling `Iterators.inheritHelpers(true)` makes the async iterables AI-UI creates afterwards inherit the helpers from a single shared prototype instead. In V8, this makes creating them about 5 times faster, while the time to process each value is unchanged. Reading a helper (eg. `.map`) from one of them is a little slower, but that is usually done once, when a chain of helpers is created.
+
+The difference is visible to code that inspects these objects: with `inheritHelpers(true)`, `Object.hasOwn(iterable, 'map')` is `false`, the helpers aren't listed by `Object.getOwnPropertyNames()`, and `Object.getPrototypeOf()` returns the shared prototype. Using the helpers, iterating, and `'map' in iterable` all work as before. It doesn't affect `iterableHelpers()`, which always adds own properties, or the values of iterable properties.
+
+The setting applies to the whole AI-UI module, so call it once, before creating any async iterables.
 
 # Chaining iterables and helpers
 

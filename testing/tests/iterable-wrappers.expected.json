@@ -1,0 +1,15 @@
+[
+  [1,"map",[10,20,30]],
+  [2,"filter",[2,4]],
+  [3,"unique",[1,2,1]],
+  [4,"initially",[0,1,2]],
+  [5,"waitFor",[1,2]],
+  [6,"multi",[5,6]],
+  [7,"consume",7],
+  [8,"consume",8],
+  [9,"plain has no helpers",false],
+  [10,"results have the helpers","true"],
+  [11,"count 0"],
+  [12,"count 1"],
+  [13,"count 2"]
+]

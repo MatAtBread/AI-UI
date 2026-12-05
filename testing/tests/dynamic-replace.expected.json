@@ -1,0 +1,11 @@
+[
+  [1,"<span id=\"before\"></span><!--comment--><span id=\"after\"></span>",false,false,false],
+  [2,"<span id=\"before\"></span><span id=\"a\">A</span><span id=\"b\">B</span><span id=\"after\"></span>",true,true,false],
+  [3,"<span id=\"before\"></span><span id=\"b\">B</span><span id=\"c\">C</span><span id=\"after\"></span>",false,true,true],
+  [4,"<span id=\"before\"></span><span id=\"c\">C</span><span id=\"a\">A</span><span id=\"b\">B</span><span id=\"after\"></span>",true,true,true],
+  [5,"<span id=\"before\"></span><!--comment--><span id=\"after\"></span>",false,false,false],
+  [6,"<span id=\"before\"></span><span id=\"a\">A</span><span id=\"after\"></span>",true,false,false],
+  [7,"<span id=\"before\"></span>text<span id=\"after\"></span>",false,false,false],
+  [8,"<span id=\"before\"></span><span id=\"b\">B</span>x<span id=\"a\">A</span><span id=\"after\"></span>",true,true,false],
+  [9,"<span id=\"before\"></span><span id=\"a\">A</span><span id=\"b\">B</span><span id=\"c\">C</span><span id=\"after\"></span>",true,true,true]
+]

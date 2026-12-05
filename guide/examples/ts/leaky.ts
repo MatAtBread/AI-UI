@@ -36,11 +36,11 @@ async function *divs() {
   }
 }
 
-const n = tag.nodes(
+const n = [...tag.nodes(
   divs().map!(d => d[0]),
   div({ style: { color: sleep(250,'red')}},"Dismount before promise attr"),
   sleep(500,div({ style: rainbow()},"Dismount before async attr"))
-);
+)];
 document.body.append(...n);
 document.body.removeChild(n[1]);
 document.body.removeChild(n[2]);

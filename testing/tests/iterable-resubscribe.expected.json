@@ -1,0 +1,10 @@
+[
+  [1,"first consumer",1],
+  [2,"second consumer","\\{\"done\":false,\"value\":2\\}"],
+  [3,"first map","m1:1"],
+  [4,"second map","\\{\"done\":false,\"value\":\"m2:2\"\\}"],
+  [5,"first object consumer","\\{\"n\":1\\}"],
+  [6,"second object consumer","\\{\"done\":false,\"value\":\\{\"n\":2\\}\\}"],
+  [7,"first span","1"],
+  [8,"second span","3"]
+]

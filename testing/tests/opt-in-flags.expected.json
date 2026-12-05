@@ -1,0 +1,9 @@
+[
+  [1,"default","filterMap own map:",true,"pojo own map:",true,"box own map:",true,"box is Number:",true,"box json:","\\{\"n\":6\\}","box \\+ 1:",7,"values:","11,21,n=6"],
+  [2,"inherited","filterMap own map:",false,"pojo own map:",true,"box own map:",true,"box is Number:",true,"box json:","\\{\"n\":6\\}","box \\+ 1:",7,"values:","11,21,n=6"],
+  [3,"observers for 3 shared and 2 unshared tag\\(\\) calls:",3],
+  [4,"shared","source returned after removal",true],
+  [5,"unshared","source returned after removal",true],
+  [6,"sharedRemovalError",false,2,true,false,"Element\\(s\\) have been removed from the document: "],
+  [7,"sharedRemovalError",true,2,true,true,"Element\\(s\\) have been removed from the document"]
+]

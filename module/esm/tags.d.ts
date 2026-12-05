@@ -1,6 +1,6 @@
-import type { AsyncProvider, Ignore, IterableProperties, IterablePropertyPrimitive, IterablePropertyValue, IterableType } from "./iterators.js";
+import type { AsyncExtraIterable, AsyncProvider, Ignore, IterableProperties, IterablePropertyPrimitive, IterablePropertyValue, IterableType } from "./iterators.js";
 import type { UniqueID } from "./ai-ui.js";
-export type ChildTags = Node | number | string | boolean | undefined | typeof Ignore | AsyncIterable<ChildTags> | AsyncIterator<ChildTags> | PromiseLike<ChildTags> | Array<ChildTags> | Iterable<ChildTags>;
+export type ChildTags = Node | number | string | boolean | undefined | void | typeof Ignore | AsyncIterable<ChildTags> | AsyncIterator<ChildTags> | PromiseLike<ChildTags> | Array<ChildTags> | Iterable<ChildTags>;
 type DeepPartial<X> = [X] extends [{}] ? {
     [K in keyof X]?: DeepPartial<X[K]>;
 } : X;
@@ -81,9 +81,10 @@ interface TagConstuctor {
 }
 type CombinedThisType<D extends Overrides, Base extends ExTagCreator<any>> = TagConstuctor & ReadWriteAttributes<IterableProperties<CombinedIterableProperties<D, Base>> & CombinedNonIterableProperties<D, Base>, D['declare'] & D['override'] & CombinedIterableProperties<D, Base> & Omit<TagCreatorAttributes<Base>, keyof CombinedIterableProperties<D, Base>>>;
 type StaticReferences<Definitions extends Overrides, Base extends ExTagCreator<any>> = PickType<Definitions['declare'] & Definitions['override'] & TagCreatorAttributes<Base>, any>;
+type ExtendedTagResult<BaseCreator extends ExTagCreator<any>, SuppliedDefinitions, Definitions extends Overrides> = CheckConstructedReturn<SuppliedDefinitions, CheckPropertyClashes<BaseCreator, Definitions, ExTagCreator<IterableProperties<CombinedIterableProperties<Definitions, BaseCreator>> & CombinedNonIterableProperties<Definitions, BaseCreator>, BaseCreator, Definitions, StaticReferences<Definitions, BaseCreator>>>>;
 interface ExtendedTag {
-    <BaseCreator extends ExTagCreator<any>, SuppliedDefinitions, Definitions extends Overrides = SuppliedDefinitions extends Overrides ? SuppliedDefinitions : {}, TagInstance extends InstanceUniqueID = InstanceUniqueID>(this: BaseCreator, _: (inst: TagInstance) => SuppliedDefinitions & ThisType<CombinedThisType<Definitions, BaseCreator>>): CheckConstructedReturn<SuppliedDefinitions, CheckPropertyClashes<BaseCreator, Definitions, ExTagCreator<IterableProperties<CombinedIterableProperties<Definitions, BaseCreator>> & CombinedNonIterableProperties<Definitions, BaseCreator>, BaseCreator, Definitions, StaticReferences<Definitions, BaseCreator>>>>;
-    <BaseCreator extends ExTagCreator<any>, SuppliedDefinitions, Definitions extends Overrides = SuppliedDefinitions extends Overrides ? SuppliedDefinitions : {}>(this: BaseCreator, _: SuppliedDefinitions & ThisType<CombinedThisType<Definitions, BaseCreator>>): CheckConstructedReturn<SuppliedDefinitions, CheckPropertyClashes<BaseCreator, Definitions, ExTagCreator<IterableProperties<CombinedIterableProperties<Definitions, BaseCreator>> & CombinedNonIterableProperties<Definitions, BaseCreator>, BaseCreator, Definitions, StaticReferences<Definitions, BaseCreator>>>>;
+    <BaseCreator extends ExTagCreator<any>, SuppliedDefinitions, Definitions extends Overrides = SuppliedDefinitions extends Overrides ? SuppliedDefinitions : {}, TagInstance extends InstanceUniqueID = InstanceUniqueID>(this: BaseCreator, _: (inst: TagInstance) => SuppliedDefinitions & ThisType<CombinedThisType<Definitions, BaseCreator>>): ExtendedTagResult<BaseCreator, SuppliedDefinitions, Definitions>;
+    <BaseCreator extends ExTagCreator<any>, SuppliedDefinitions, Definitions extends Overrides = SuppliedDefinitions extends Overrides ? SuppliedDefinitions : {}>(this: BaseCreator, _: SuppliedDefinitions & ThisType<CombinedThisType<Definitions, BaseCreator>>): ExtendedTagResult<BaseCreator, SuppliedDefinitions, Definitions>;
 }
 type CheckIsIterablePropertyValue<T, Prefix extends string = ''> = {
     [K in keyof T]: Exclude<T[K], undefined> extends IterablePropertyPrimitive ? never : Exclude<T[K], undefined> extends Function ? {
@@ -114,7 +115,7 @@ type ReTypedEventHandlers<T> = {
     [K in keyof T]: K extends keyof GlobalEventHandlers ? Exclude<GlobalEventHandlers[K], null> extends (e: infer E) => infer R ? ((e: E) => R) | null : T[K] : T[K];
 };
 type AsyncAttr<X> = AsyncProvider<X> | PromiseLike<AsyncProvider<X> | X>;
-type PossiblyAsync<X> = [X] extends [object] ? X extends AsyncProvider<infer U> ? X extends (AsyncProvider<U> & U) ? U | AsyncAttr<U> : X | PromiseLike<X> : X extends (any[] | Function) ? X | AsyncAttr<X> : {
+export type PossiblyAsync<X> = [X] extends [object] ? X extends AsyncProvider<infer U> ? X extends (AsyncProvider<U> & U) ? U | AsyncAttr<U> : X | PromiseLike<X> : X extends (any[] | Function) ? X extends Partial<AsyncExtraIterable<infer U>> ? X | U | AsyncAttr<U> : X | AsyncAttr<X> : {
     [K in keyof X]?: PossiblyAsync<X[K]>;
 } | Partial<X> | AsyncAttr<Partial<X>> : X | AsyncAttr<X>;
 type ReadWriteAttributes<E, Base = E> = E extends {
