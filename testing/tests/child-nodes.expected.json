@@ -1,0 +1,9 @@
+[
+  [1,"<div><span>a</span>b1<span>c</span>d2truefalse0</div>"],
+  [2,2],
+  [3,"<div></div>","<div></div>","<div></div>",0],
+  [4,"<div><span>x</span><span>y</span></div>",0],
+  [5,"<!--comment-->","<!--comment-->after"],
+  [6,"resolved","resolvedafter"],
+  [7,false,"function","SPAN,#text"]
+]

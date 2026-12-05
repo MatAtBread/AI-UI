@@ -1,0 +1,14 @@
+[
+  [1,"none",0],
+  [2,"value",5],
+  [3,"same as initial",0],
+  [4,"promise",7],
+  [5,"async iterable",0],
+  [6,"async iterable",1],
+  [7,"async iterable",2],
+  [8,"redefined none",0],
+  [9,"redefined value",2],
+  [10,"redefined value",2],
+  [11,"redefined promise",0],
+  [12,"redefined promise",3]
+]

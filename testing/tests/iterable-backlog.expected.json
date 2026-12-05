@@ -1,0 +1,6 @@
+[
+  [1,"distinct backlog","1,2,3,NaN,NaN,end"],
+  [2,"in flight","5,6,end"],
+  [3,"large backlog",10000,"1","10000"],
+  [4,"two late consumers","1,2,3,4,5","1,2,3,4,5"]
+]

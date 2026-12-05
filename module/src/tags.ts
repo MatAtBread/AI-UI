@@ -2,7 +2,7 @@
   No code/data is declared in this file (except the re-exported symbols from iterators.ts).
 */
 
-import type { AsyncProvider, Ignore, IterableProperties, IterablePropertyPrimitive, IterablePropertyValue, IterableType } from "./iterators.js";
+import type { AsyncExtraIterable, AsyncProvider, Ignore, IterableProperties, IterablePropertyPrimitive, IterablePropertyValue, IterableType } from "./iterators.js";
 import type { UniqueID } from "./ai-ui.js";
 
 export type ChildTags = Node // Things that are DOM nodes (including elements)
@@ -157,16 +157,10 @@ type StaticReferences<Definitions extends Overrides, Base extends ExTagCreator<a
   any
 >
 
-// `this` in this.extended(...) is BaseCreator
-interface ExtendedTag {
-  <
-    BaseCreator extends ExTagCreator<any>,
-    SuppliedDefinitions,
-    Definitions extends Overrides = SuppliedDefinitions extends Overrides ? SuppliedDefinitions : {},
-    TagInstance extends InstanceUniqueID = InstanceUniqueID
-  >(this: BaseCreator, _: (inst:TagInstance) => SuppliedDefinitions & ThisType<CombinedThisType<Definitions, BaseCreator>>)
-  : CheckConstructedReturn<SuppliedDefinitions,
-      CheckPropertyClashes<BaseCreator, Definitions,
+/* The tag creator returned by extended(...), or a type describing why the definitions are invalid */
+type ExtendedTagResult<BaseCreator extends ExTagCreator<any>, SuppliedDefinitions, Definitions extends Overrides> =
+  CheckConstructedReturn<SuppliedDefinitions,
+    CheckPropertyClashes<BaseCreator, Definitions,
       ExTagCreator<
         IterableProperties<CombinedIterableProperties<Definitions, BaseCreator>>
         & CombinedNonIterableProperties<Definitions, BaseCreator>,
@@ -177,22 +171,22 @@ interface ExtendedTag {
     >
   >
 
+// `this` in this.extended(...) is BaseCreator
+interface ExtendedTag {
+  <
+    BaseCreator extends ExTagCreator<any>,
+    SuppliedDefinitions,
+    Definitions extends Overrides = SuppliedDefinitions extends Overrides ? SuppliedDefinitions : {},
+    TagInstance extends InstanceUniqueID = InstanceUniqueID
+  >(this: BaseCreator, _: (inst:TagInstance) => SuppliedDefinitions & ThisType<CombinedThisType<Definitions, BaseCreator>>)
+  : ExtendedTagResult<BaseCreator, SuppliedDefinitions, Definitions>
+
   <
     BaseCreator extends ExTagCreator<any>,
     SuppliedDefinitions,
     Definitions extends Overrides = SuppliedDefinitions extends Overrides ? SuppliedDefinitions : {}
   >(this: BaseCreator, _: SuppliedDefinitions & ThisType<CombinedThisType<Definitions, BaseCreator>>)
-  : CheckConstructedReturn<SuppliedDefinitions,
-      CheckPropertyClashes<BaseCreator, Definitions,
-      ExTagCreator<
-        IterableProperties<CombinedIterableProperties<Definitions, BaseCreator>>
-        & CombinedNonIterableProperties<Definitions, BaseCreator>,
-        BaseCreator,
-        Definitions,
-        StaticReferences<Definitions, BaseCreator>
-      >
-    >
-  >
+  : ExtendedTagResult<BaseCreator, SuppliedDefinitions, Definitions>
 }
 
 type CheckIsIterablePropertyValue<T, Prefix extends string = ''> = {
@@ -233,13 +227,15 @@ type ReTypedEventHandlers<T> = {
 }
 
 type AsyncAttr<X> = AsyncProvider<X> | PromiseLike<AsyncProvider<X> | X>
-type PossiblyAsync<X> = [X] extends [object] /* Not "naked" to prevent union distribution */
+export type PossiblyAsync<X> = [X] extends [object] /* Not "naked" to prevent union distribution */
   ? X extends AsyncProvider<infer U>
     ? X extends (AsyncProvider<U> & U)
       ? U | AsyncAttr<U> // iterable property
       : X | PromiseLike<X> // some other AsyncProvider
     : X extends (any[] | Function)
-      ? X | AsyncAttr<X>  // Array or Function, which can be provided async
+      ? X extends Partial<AsyncExtraIterable<infer U>>
+        ? X | U | AsyncAttr<U> // iterable array property, which can be assigned a plain array
+        : X | AsyncAttr<X>  // Array or Function, which can be provided async
       : { [K in keyof X]?: PossiblyAsync<X[K]> } | Partial<X> | AsyncAttr<Partial<X>> // Other object - partially, possible async
   : X | AsyncAttr<X> // Something else (number, etc), which can be provided async
 

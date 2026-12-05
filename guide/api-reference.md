@@ -16,9 +16,30 @@ All the parameters are optional, but must be supplied in order. The default name
 
 The return value is an object containing named tag creator functions that create and return the required tags. The type definitions attempt to validate the parameters where possible (ie. it is a type error to create an HTML tag function for an unknown node name, or reference the returned tag function if it was not specified by the 'tags' parameter).
 
+### tag options: iterableBacklog
+```typescript
+tag({ iterableBacklog?: 'distinct' | 'latest' })
+```
+Sets how values assigned to `iterable` properties are held while no consumer is waiting for them, for every extended tag derived from the tag functions returned by this call to `tag()`. The default, `'distinct'`, holds every distinct value assigned, so a consumer that starts later receives each of them in turn. `'latest'` holds only the most recent value, so a consumer that starts later receives the current value. See [Values assigned before they are consumed](./prototype.md#values-assigned-before-they-are-consumed).
+
+### tag options: sharedRemovalTracking
+```typescript
+tag({ sharedRemovalTracking?: boolean })
+```
+AI-UI tracks when the nodes it creates are removed from the document, so it can stop the async iterators that update them. By default, each call to `tag()` creates its own tracker, with a `MutationObserver` on the whole document that examines every removed node. If several modules each call `tag()`, every removal is examined once per call. When `sharedRemovalTracking` is `true`, all the calls to `tag()` for the same document that set it share one tracker. This only changes behaviour for nodes that are used by tag functions from more than one of these `tag()` calls:
+* If tag functions from different `tag()` calls attach the same kind of dynamic content to the same node, only the most recent is stopped when that node is removed.
+* A node that one `tag()` call has seen removed is treated as removed by the others.
+* The order in which the stopped iterators are notified can differ.
+
+### tag options: sharedRemovalError
+```typescript
+tag({ sharedRemovalError?: boolean })
+```
+When dynamic content is removed from the document, AI-UI stops the async iterator that generated it by calling its `return()` with an `Error`. By default, a new `Error` is created each time, which captures a stack trace. When `sharedRemovalError` is `true` (and debugging is not enabled with `globalThis.DEBUG`), the same frozen `Error`, with the message "Element(s) have been removed from the document", is passed every time. This is only visible to an async iterator that implements `return()` itself and examines its argument.
+
 ### tag.nodes
 ```typescript
-function tag.nodes(...c: ChildTags[]): (Node | ((Element & PoElementMethods)))[];
+function tag.nodes(...c: ChildTags[]): IterableIterator<ChildNode>;
 ```
 The is the core routine that returns DOM nodes for a set of [ChildTags](https://github.com/MatAtBread/AI-UI/blob/main/module/esm/tags.d.ts#L2). It is called when a tag function contains children, or when a `constructed()` function has a return value.
 
@@ -26,11 +47,20 @@ It is provided so you can create tags on demand without wrapping them in a tag f
 ```javascript
   ...
   constructed(){
-    this.append(tag.nodes(Promise.resolve(123), "456", this.when("#thing")(_ => "Thing")));
+    this.append(...tag.nodes(Promise.resolve(123), "456", this.when("#thing")(_ => "Thing")));
   }
   ...
 ```
-Note: it returns an array of the same length as the number of parameters. A lot of the DOM element APIs only accept a single element. In this case should only pass one argument to tag.nodes and dereference the result with `[0]`.
+Note: it returns an iterator of nodes, not an array, so spread it (as above) or use `[...tag.nodes(...)]` to get an array. The number of nodes isn't necessarily the same as the number of parameters: arrays and other iterables produce a node for each of their members, and `null` and `undefined` produce none. A lot of the DOM element APIs only accept a single node. In this case pass one argument to tag.nodes and take the first node with `tag.nodes(x).next().value`.
+
+`tag.nodes` uses the `document`, `ErrorTag` and other options of the most recent call to `tag()` without a namespace, and doesn't exist until `tag()` has been called. Each call to `tag()` replaces it with a new function that uses that call's options, so if you call `tag()` with different options (such as a different `document`), keep the `tag.nodes` from each call by reading it immediately after that call:
+```javascript
+const { div } = tag(["div"], { document });
+const nodes = tag.nodes;
+
+const { div: frameDiv } = tag(["div"], { document: iFrameDoc });
+const frameNodes = tag.nodes;
+```
 
 You can avoid calls to tag.nodes by [augmenting the standard DOM API](./augment-dom-api.md). If your codebase consists primarily of AIUI components, you are unlikely to need to use this function as all AIUI tag creating functions and `constructed()` return values call it internally.
 

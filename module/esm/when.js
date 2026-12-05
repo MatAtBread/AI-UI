@@ -1,7 +1,10 @@
 import { DEBUG, console, timeOutWarn } from './debug.js';
 import { isPromiseLike } from './deferred.js';
+import { isNode, isElement } from './dom.js';
 import { iterableHelpers, merge, queueIteratableIterator } from "./iterators.js";
 export const Ready = Object.freeze({});
+// Keyed by document, then event name, then container. The containers are weakly held so that an element that
+// used `when(...)` can be garbage collected once it is removed from the DOM.
 const eventObservations = new WeakMap();
 function docEventHandler(ev) {
     if (!eventObservations.has(this))
@@ -9,7 +12,7 @@ function docEventHandler(ev) {
     const observations = eventObservations.get(this).get(ev.type);
     if (observations) {
         let target = ev.target;
-        while (target instanceof Node) {
+        while (isNode(target)) {
             const containerObservations = observations.get(target);
             if (containerObservations) {
                 for (const o of containerObservations) {
@@ -23,9 +26,19 @@ function docEventHandler(ev) {
                         }
                         else {
                             if (selector) {
-                                const nodes = container.querySelectorAll(selector);
-                                for (const n of nodes) {
-                                    if ((includeChildren ? n.contains(ev.target) : ev.target === n) && container.contains(n))
+                                // Push once for each element matching the selector that is (or, if includeChildren, contains)
+                                // the event target and is a descendant of the container. This is the same set of elements as
+                                // container.querySelectorAll(selector) filtered by those conditions, but found by walking from
+                                // the target up to the container (exclusive), rather than searching the whole container.
+                                // Note: selectors are never relative to the container (eg. `:scope`), as when() rejects them
+                                let matches = 0;
+                                let n = ev.target;
+                                for (; n && n !== container; n = n.parentNode) {
+                                    if (n.nodeType === 1 /* ELEMENT_NODE */ && (includeChildren || n === ev.target) && n.matches(selector))
+                                        matches += 1;
+                                }
+                                if (n === container) {
+                                    while (matches--)
                                         push(ev);
                                 }
                             }
@@ -39,6 +52,8 @@ function docEventHandler(ev) {
                         console.warn('docEventHandler', ex);
                     }
                 }
+                if (!containerObservations.size)
+                    observations.delete(target);
             }
             if (target === this)
                 break;
@@ -78,13 +93,17 @@ function whenEvent(container, what) {
             passive: true,
             capture: true
         });
-        eventObservations.get(container.ownerDocument).set(eventName, new Map());
+        eventObservations.get(container.ownerDocument).set(eventName, new WeakMap());
     }
     const observations = eventObservations.get(container.ownerDocument).get(eventName);
-    if (!observations.has(container))
-        observations.set(container, new Set());
-    const containerObservations = observations.get(container);
-    const queue = queueIteratableIterator(() => containerObservations.delete(details));
+    // When the consumer(s) stop, remove this observation, and the container's entry once it has none.
+    // The container's Set is looked up at the time, not captured here, as an empty Set may have been removed
+    // and replaced in the meantime.
+    const queue = queueIteratableIterator(() => {
+        const containerObservations = observations.get(container);
+        if (containerObservations?.delete(details) && !containerObservations.size)
+            observations.delete(container);
+    });
     const details = {
         push: queue.push,
         terminate(ex) { queue.return?.(ex); },
@@ -93,7 +112,14 @@ function whenEvent(container, what) {
         selector
     };
     containerAndSelectorsMounted(container, selector ? [selector] : undefined)
-        .then(_ => containerObservations.add(details));
+        .then(_ => {
+        // Don't start observing if the consumer(s) stopped while waiting for the container to be mounted
+        if (queue.length < 0)
+            return;
+        if (!observations.has(container))
+            observations.set(container, new Set());
+        observations.get(container).add(details);
+    });
     return queue.multi();
 }
 async function* doneImmediately() {
@@ -123,7 +149,7 @@ export function when(container, ...sources) {
     }
     const iterators = sources.filter(what => typeof what !== 'string' || what[0] !== '@').map(what => typeof what === 'string'
         ? whenEvent(container, what)
-        : what instanceof Element
+        : isElement(what)
             ? whenEvent(what, "change")
             : isPromiseLike(what)
                 ? once(what)

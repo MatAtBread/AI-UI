@@ -46,8 +46,9 @@ export declare const asyncExtras: {
         _this: Partial<AsyncIterable<T>>;
     } & S, O>;
 };
+export type IterableBacklog = 'distinct' | 'latest';
 export declare const queueIteratableIterator: <T>(stop?: () => void) => QueueIteratableIterator<T>;
-export declare const debounceQueueIteratableIterator: <T>(stop?: () => void) => QueueIteratableIterator<T>;
+export declare const debounceQueueIteratableIterator: <T>(stop?: () => void, backlog?: IterableBacklog) => QueueIteratableIterator<T>;
 declare global {
     interface ObjectConstructor {
         defineProperties<T, M extends {
@@ -57,7 +58,7 @@ declare global {
         };
     }
 }
-export declare function defineIterableProperty<T extends object, const N extends string | symbol, V extends IterablePropertyValue>(obj: T, name: N, v: V): T & IterableProperties<{
+export declare function defineIterableProperty<T extends object, const N extends string | symbol, V extends IterablePropertyValue>(obj: T, name: N, v: V, backlog?: IterableBacklog): T & IterableProperties<{
     [k in N]: V;
 }>;
 type CollapseIterableType<T> = T[] extends Partial<AsyncIterable<infer U>>[] ? U : never;
@@ -81,6 +82,7 @@ export interface CombineOptions<S extends CombinedIterable> {
 }
 type CombinedIterableResult<S extends CombinedIterable, O extends CombineOptions<S>> = true extends O['ignorePartial'] ? RequiredCombinedIterableResult<S> : PartialCombinedIterableResult<S>;
 export declare const combine: <S extends CombinedIterable, O extends CombineOptions<S>>(src: S, opts?: O) => CombinedIterableResult<S, O>;
+export declare function inheritHelpers(inherit: boolean): void;
 export declare function iterableHelpers<A extends AsyncIterable<any>>(ai: A): A & AsyncExtraIterable<A extends AsyncIterable<infer T> ? T : unknown>;
 export declare function generatorHelpers<G extends (...args: any[]) => R, R extends AsyncGenerator>(g: G): (...args: Parameters<G>) => ReturnType<G> & AsyncExtraIterable<ReturnType<G> extends AsyncGenerator<infer T> ? T : unknown>;
 type HelperAsyncIterable<Q extends Partial<AsyncIterable<any>>> = HelperAsyncIterator<Required<Q>[typeof Symbol.asyncIterator]>;
@@ -97,5 +99,12 @@ declare function unique<U extends PartialIterable>(this: U, fn?: (next: HelperAs
 declare function initially<U extends PartialIterable, I extends HelperAsyncIterable<U> = HelperAsyncIterable<U>>(this: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I>;
 declare function waitFor<U extends PartialIterable>(this: U, cb: (done: (value: void | PromiseLike<void>) => void) => void): AsyncExtraIterable<HelperAsyncIterable<U>>;
 declare function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsyncIterable<U>>;
+declare function mapOf<U extends PartialIterable, R>(source: U, mapper: Mapper<HelperAsyncIterable<U>, R>): AsyncExtraIterable<R>;
+declare function filterOf<U extends PartialIterable>(source: U, fn: (o: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>>;
+declare function uniqueOf<U extends PartialIterable>(source: U, fn?: (next: HelperAsyncIterable<U>, prev: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>>;
+declare function initiallyOf<U extends PartialIterable, I extends HelperAsyncIterable<U> = HelperAsyncIterable<U>>(source: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I>;
+declare function waitForOf<U extends PartialIterable>(source: U, cb: (done: (value: void | PromiseLike<void>) => void) => void): AsyncExtraIterable<HelperAsyncIterable<U>>;
+declare function multiOf<U extends PartialIterable>(source: U): AsyncExtraIterable<HelperAsyncIterable<U>>;
+declare function consumeOf<U extends PartialIterable>(source: U, f?: (u: HelperAsyncIterable<U>) => void | PromiseLike<void>): Promise<void>;
+export { mapOf as map, filterOf as filter, uniqueOf as unique, initiallyOf as initially, waitForOf as waitFor, multiOf as multi, consumeOf as consume };
 export declare function augmentGlobalAsyncGenerators(): void;
-export {};

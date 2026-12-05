@@ -86,6 +86,30 @@ console.log(n.getCenter());
 
 You can declare any type of attribute - getters, setters, functions, objects, primitives can all declared and will be set on the element when it's created (unless overridden by the initial optional attributes passed to the tag function).
 
+### Giving a declared attribute a specific type
+The type of a declared attribute is the type of its value, so you often need a type assertion (`as`). Some patterns that work with `strict` TypeScript:
+
+```typescript
+interface Product { name: string; price?: number }
+
+const ProductView = div.extended({
+  declare: {
+    // No value until one is assigned: the type includes undefined, so TypeScript makes you check it before use
+    product: undefined as Product | undefined,
+    // No value until one is assigned, but you guarantee one is always assigned (for example, by
+    // every caller of the tag function) before it's read. `undefined as Product` is a TypeScript error.
+    required: undefined as unknown as Product,
+    // An empty array or object needs its element type
+    history: [] as Product[],
+    // A value that TypeScript checks against the type (here, it would report a misspelled or missing
+    // member), but which is declared with the type itself, including its optional members
+    fallback: ({ name: "Unknown" } satisfies Product) as Product
+  }
+});
+```
+
+`satisfies` on its own isn't enough for a declared attribute: `{ name: "Unknown" } satisfies Product` has the type `{ name: string }`, without `price`, and `[] satisfies Product[]` has the type `never[]`. Don't apply `satisfies` to the whole `declare` object either: TypeScript then types `this` within its methods as the `satisfies` type, rather than the element.
+
 ## iterable
 
 Iterable properties are like the declarations above, but have the additional feature of being `async iterables`. They are very useful and very powerful, and can be used to make your extended tags behave like standard DOM tags with almost no effort.
@@ -128,6 +152,28 @@ document.body.append(div("Activity status", myButton.inactive));
 ....
 myButton.inactive = true; // Logs "Button inactive", updates the text after "Activity status" and sets the button text color and disabled status
 ```
+
+### Values assigned before they are consumed
+When a value is assigned to an iterable property and no consumer is waiting for it (for example, before anything has started iterating the property, or while every consumer is busy), the value is held until a consumer asks for it. How values are held is set by the `iterableBacklog` option passed to `tag()`, and applies to every extended tag derived from the tag functions it returns:
+
+| `iterableBacklog` | Values held while no consumer is waiting | A consumer that starts later receives |
+|---|---|---|
+| `'distinct'` (default) | Every assigned value that isn't already held | Each held value in turn, oldest first, then later assignments |
+| `'latest'` | Only the most recently assigned value | The current value, then later assignments |
+
+```javascript
+const { div } = tag({ iterableBacklog: 'latest' });
+const Counter = div.extended({ iterable: { count: 0 } });
+const c = Counter();
+for (let i = 1; i <= 1000; i++) c.count = i;   // Nothing is consuming c.count yet
+c.count.consume!(n => console.log(n));         // Logs 1000. With the default ('distinct') it would log 0, 1, 2 ... 1000
+```
+
+The default keeps every distinct value, so an iterable property that is assigned frequently but never consumed holds every value it is assigned. Use `'latest'` if consumers only need the current state rather than every change. The value is the same in either case - this only affects what a consumer that starts late is sent.
+
+`'latest'` doesn't change what happens while consumers are attached: a value assigned while a consumer is busy (for example, awaiting something between values) is delivered only to the consumers waiting for it at the time.
+
+If you create iterable properties directly with `Iterators.defineIterableProperty(obj, name, value, backlog)`, the optional fourth parameter takes the same values, as does the optional second parameter of `Iterators.debounceQueueIteratableIterator(stop, backlog)`. The type of these values is exported as `IterableBacklog`.
 
 ### Caveats
 Iterable properties are implemented by wrapping primitives in their respective "boxed" objects - the same as you'd get from `new Number(123)` or `new Boolean(true)`. This means that while you can do simple things like: `console.log(elt.numIter + 3, elt.numIter > 10); elt.numIter += 10;`, you need to be cautious with falsy/truthy expressions and equality tests **which are not coerced by JavaScript**.
@@ -251,6 +297,11 @@ To avoid this issue in TypeScript, follow the helper with a [`!`](https://www.ty
 ```typescript
 this.numIter.map!(n => -n).consume(n => console.log(n))
 // Here.........↑
+```
+
+Alternatively, use the [standalone form](./iterators.md#standalone-helper-functions) of the helper, which takes the iterable property as its first parameter and needs no `!`:
+```typescript
+Iterators.map(this.numIter, n => -n).consume(n => console.log(n))
 ```
 
 

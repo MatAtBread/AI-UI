@@ -74,6 +74,8 @@ This means that you lose much of the safety provided by the strong-typing built 
 
 There is an active (long-running) of this design decision and it's history [here](https://github.com/microsoft/TypeScript/issues/14729)
 
+The attributes and children you supply _are_ type-checked. Intrinsic elements (such as `<div>`) and tag functions used as components (such as `<MyTag>`) accept the same attributes as the equivalent tag function, including Promises and async iterators of attribute values and the iterable properties of extended tags, and any `ChildTags` as their children.
+
 Consequently, whilst JSX might be aesthetically pleasing to some developers, it severely hampers the development of anything except the most trivial components.
 
 ## React &lt;= v16

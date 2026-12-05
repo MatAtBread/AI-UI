@@ -214,13 +214,30 @@ function internalQueueIteratableIterator<T>(stop = () => { }) {
       return true;
     }
   };
-  return iterableHelpers(q);
+  return withHelpers(q);
 }
 
+/* How values pushed to a debounced queue are held while no consumer is waiting for them:
+    'distinct' (default): every value not already held is queued, so a late consumer receives each of them in turn
+    'latest': only the most recently pushed value is held, so a late consumer receives just the current value
+*/
+export type IterableBacklog = 'distinct' | 'latest';
+
 const _inflight = Symbol('inflight');
-function internalDebounceQueueIteratableIterator<T>(stop = () => { }) {
-  const q = internalQueueIteratableIterator<T>(stop) as ReturnType<typeof internalQueueIteratableIterator<T>> & { [_inflight]: Set<T> };
+const _queued = Symbol('queued');
+function internalDebounceQueueIteratableIterator<T>(stop = () => { }, backlog: IterableBacklog = 'distinct') {
+  const q = internalQueueIteratableIterator<T>(stop) as ReturnType<typeof internalQueueIteratableIterator<T>> & { [_inflight]: Set<T>, [_queued]: Set<T> };
   q[_inflight] = new Set<T>();
+  // An index of the values in q[_items], so de-duplication doesn't need to scan the queue.
+  // NaN is never added, as `NaN !== NaN`, so NaNs are never de-duplicated (as with the original `===` scan)
+  q[_queued] = new Set<T>();
+
+  const next = q.next;
+  q.next = function () {
+    if (q[_items]?.length)
+      q[_queued].delete(q[_items][0].value);
+    return next();
+  }
 
   q.push = function (value: T) {
     if (!q[_pending])
@@ -238,8 +255,14 @@ function internalDebounceQueueIteratableIterator<T>(stop = () => { }) {
     } else {
       if (!q[_items]) {
         console.log('Discarding queue push as there are no consumers');
-      } else if (!q[_items].find(v => v.value === value)) {
+      } else if (backlog === 'latest') {
+        q[_items].length = 0;
+        q[_queued].clear();
         q[_items].push({ done: false, value });
+        if (value === value) q[_queued].add(value);
+      } else if (value !== value || !q[_queued].has(value)) {
+        q[_items].push({ done: false, value });
+        if (value === value) q[_queued].add(value);
       }
     }
     return true;
@@ -249,7 +272,7 @@ function internalDebounceQueueIteratableIterator<T>(stop = () => { }) {
 
 // Re-export to hide the internals
 export const queueIteratableIterator: <T>(stop?: () => void) => QueueIteratableIterator<T> = internalQueueIteratableIterator;
-export const debounceQueueIteratableIterator: <T>(stop?: () => void) => QueueIteratableIterator<T> = internalDebounceQueueIteratableIterator;
+export const debounceQueueIteratableIterator: <T>(stop?: () => void, backlog?: IterableBacklog) => QueueIteratableIterator<T> = internalDebounceQueueIteratableIterator;
 
 declare global {
   interface ObjectConstructor {
@@ -266,46 +289,28 @@ declare global {
 */
 
 const _proxiedAsyncIterator = Symbol('_proxiedAsyncIterator');
-export function defineIterableProperty<T extends object, const N extends string | symbol, V extends IterablePropertyValue>(obj: T, name: N, v: V): T & IterableProperties<{ [k in N]: V }> {
-  // Make `a` an AsyncExtraIterable. We don't do this until a consumer actually tries to
-  // access the iterator methods to prevent leaks where an iterable is created, but
-  // never referenced, and therefore cannot be consumed and ultimately closed
-  let initIterator = () => {
-    initIterator = () => b;
-    const bi = debounceQueueIteratableIterator<V>();
-    const mi = bi.multi();
-    const b = mi[Symbol.asyncIterator]();
-    extras[Symbol.asyncIterator] = mi[Symbol.asyncIterator];
-    push = bi.push;
-    extraKeys.forEach(k => // @ts-ignore
-      extras[k] = b[k as keyof typeof b]);
-    if (!(_proxiedAsyncIterator in a))
-      assignHidden(a, extras);
-    return b;
+export function defineIterableProperty<T extends object, const N extends string | symbol, V extends IterablePropertyValue>(obj: T, name: N, v: V, backlog: IterableBacklog = 'distinct'): T & IterableProperties<{ [k in N]: V }> {
+  // The queue of assigned values, and the multi-consumer iterable that reads it. We don't create these until
+  // a value is assigned or a consumer starts iterating. When the last consumer leaves, `multi` closes the queue
+  // to release it, so we create a new pair for the next assignment or consumer.
+  let queue: QueueIteratableIterator<V> | undefined;
+  let consumers: AsyncExtraIterable<V> | undefined;
+  function source() {
+    if (!queue || queue.length < 0 /* closed */) {
+      queue = debounceQueueIteratableIterator<V>(undefined, backlog);
+      consumers = queue.multi();
+    }
+    return consumers!;
   }
+  const push = (v: V) => (source(), queue!.push(v));
 
-  // Create stubs that lazily create the AsyncExtraIterable interface when invoked
-  function lazyAsyncMethod<M extends keyof typeof asyncExtras>(method: M) {
-    return {
-      [method]: function (this: unknown, ...args: any[]) {
-        initIterator();
-        // @ts-ignore - Fix
-        return a[method].apply(this, args);
-      } as (typeof asyncExtras)[M]
-    }[method];
-  }
-
-  const extras = { [Symbol.asyncIterator]: initIterator } as AsyncExtraIterable<V> & { [Iterability]?: 'shallow' };
+  // The helpers (map, filter...) only invoke [Symbol.asyncIterator] when they are themselves iterated,
+  // so nothing is created by a property that is never consumed
+  const extras = { [Symbol.asyncIterator]() { return source()[Symbol.asyncIterator]() } } as AsyncExtraIterable<V> & { [Iterability]?: 'shallow' };
   extraKeys.forEach((k) => // @ts-ignore
-    extras[k] = lazyAsyncMethod(k))
+    extras[k] = asyncExtras[k])
   if (typeof v === 'object' && v && Iterability in v && v[Iterability] === 'shallow') {
     extras[Iterability] = v[Iterability];
-  }
-
-  // Lazily initialize `push`
-  let push: QueueIteratableIterator<V>['push'] = (v: V) => {
-    initIterator(); // Updates `push` to reference the multi-queue
-    return push(v);
   }
 
   let a = box(v, extras);
@@ -482,9 +487,52 @@ export function defineIterableProperty<T extends object, const N extends string 
 type CollapseIterableType<T> = T[] extends Partial<AsyncIterable<infer U>>[] ? U : never;
 type CollapseIterableTypes<T> = AsyncIterable<CollapseIterableType<T>>;
 
+/* A keyed set of promises, from which the next settled entry can be taken. It replaces repeatedly calling
+  `Promise.race(map.values())`, which attaches a new reaction to every pending promise on every call, so
+  a promise that stays pending while others settle accumulates reactions (and memory) without limit.
+  Here each promise has exactly one reaction. Entries settle in the order they settled, and an entry
+  that is deleted or replaced before it is taken is never returned.
+*/
+function settledQueue<K, T>() {
+  const pending = new Map<K, PromiseLike<T>>();
+  const settled: { key: K, promise: PromiseLike<T>, ok: boolean, value: any }[] = [];
+  let wake: DeferredPromise<void> | undefined;
+
+  function settle(key: K, promise: PromiseLike<T>, ok: boolean, value: any) {
+    if (pending.get(key) === promise) {
+      settled.push({ key, promise, ok, value });
+      const w = wake;
+      wake = undefined;
+      w?.resolve();
+    }
+  }
+
+  // Resolve with the next entry to settle, or reject if it rejected, as Promise.race() would
+  function next(): Promise<{ key: K, value: T }> {
+    while (settled.length) {
+      const s = settled.shift()!;
+      if (pending.get(s.key) === s.promise)
+        return s.ok ? Promise.resolve({ key: s.key, value: s.value }) : Promise.reject(s.value);
+    }
+    wake ??= deferred<void>();
+    return wake.then(next);
+  }
+
+  return {
+    next,
+    get size() { return pending.size },
+    has(key: K) { return pending.has(key) },
+    delete(key: K) { return pending.delete(key) },
+    set(key: K, promise: PromiseLike<T>) {
+      pending.set(key, promise);
+      promise.then(v => settle(key, promise, true, v), x => settle(key, promise, false, x));
+    }
+  }
+}
+
 export const merge = <A extends Partial<AsyncIterable<TYield> | AsyncIterator<TYield, TReturn, TNext>>[], TYield, TReturn, TNext>(...ai: A) => {
   const it = new Map<number, (undefined | AsyncIterator<any>)>();
-  const promises = new Map<number,Promise<{ key: number, result: IteratorResult<any> }>>();
+  const promises = settledQueue<number, IteratorResult<any>>();
 
   let init = () => {
     init = () => { }
@@ -492,7 +540,7 @@ export const merge = <A extends Partial<AsyncIterable<TYield> | AsyncIterator<TY
       const a = ai[n] as AsyncIterable<TYield> | AsyncIterator<TYield, TReturn, TNext>;
       const iter = Symbol.asyncIterator in a ? a[Symbol.asyncIterator]() : a as AsyncIterator<any>;
       it.set(n, iter);
-      promises.set(n, iter.next().then(result => ({ key: n, result })));
+      promises.set(n, iter.next());
     }
   }
 
@@ -505,7 +553,7 @@ export const merge = <A extends Partial<AsyncIterable<TYield> | AsyncIterator<TY
         next() {
           init();
           return promises.size
-            ? Promise.race(promises.values()).then(({ key, result }) => {
+            ? promises.next().then(({ key, value: result }) => {
               if (result.done) {
                 promises.delete(key);
                 it.delete(key);
@@ -514,8 +562,8 @@ export const merge = <A extends Partial<AsyncIterable<TYield> | AsyncIterator<TY
               } else {
                 promises.set(key,
                   it.has(key)
-                    ? it.get(key)!.next().then(result => ({ key, result })).catch(ex => ({ key, result: { done: true, value: ex } }))
-                    : Promise.resolve({ key, result: { done: true, value: undefined } }))
+                    ? Promise.resolve(it.get(key)!.next()).catch(ex => ({ done: true, value: ex }))
+                    : Promise.resolve({ done: true, value: undefined }))
                 return result;
               }
             }).catch(ex => {
@@ -546,7 +594,7 @@ export const merge = <A extends Partial<AsyncIterable<TYield> | AsyncIterator<TY
       }
     }
   };
-  return iterableHelpers(merged as unknown as CollapseIterableTypes<A[number]>);
+  return withHelpers(merged as unknown as CollapseIterableTypes<A[number]>);
 }
 
 type CombinedIterable = { [k: string | number | symbol]: PartialIterable };
@@ -568,22 +616,23 @@ type CombinedIterableResult<S extends CombinedIterable, O extends CombineOptions
 export const combine = <S extends CombinedIterable, O extends CombineOptions<S>>(src: S, opts = {} as O): CombinedIterableResult<S,O> => {
   const accumulated: CombinedIterableType<S> = opts.initially ? opts.initially : {};
   const si = new Map<string | number | symbol, AsyncIterator<any>>();
-  let pc: Map<string | number | symbol, Promise<{ k: string, ir: IteratorResult<any> }>>; // Initialized lazily
+  let pc: ReturnType<typeof settledQueue<string | number | symbol, IteratorResult<any>>>; // Initialized lazily
   const ci = {
     [Symbol.asyncIterator]() {
       return {
         __proto__: ci,
         next(): Promise<IteratorResult<CombinedIterableType<S>>> {
           if (pc === undefined) {
-            pc = new Map(Object.entries(src).map(([k, sit]) => {
+            pc = settledQueue();
+            for (const [k, sit] of Object.entries(src)) {
               const source = sit[Symbol.asyncIterator]!();
               si.set(k, source);
-              return [k, source.next().then(ir => ({ si, k, ir }))];
-            }));
+              pc.set(k, source.next());
+            }
           }
 
           return (function step(): Promise<IteratorResult<CombinedIterableType<S>>> {
-            return Promise.race(pc.values()).then(({ k, ir }) => {
+            return pc.next().then(({ key: k, value: ir }) => {
               if (ir.done) {
                 pc.delete(k);
                 si.delete(k);
@@ -592,7 +641,7 @@ export const combine = <S extends CombinedIterable, O extends CombineOptions<S>>
                 return step();
               } else {
                 accumulated[k as keyof typeof accumulated] = ir.value;
-                pc.set(k, si.get(k)!.next().then(ir => ({ k, ir })));
+                pc.set(k, si.get(k)!.next());
               }
               if (opts.ignorePartial) {
                 if (Object.keys(accumulated).length < Object.keys(src).length)
@@ -616,9 +665,35 @@ export const combine = <S extends CombinedIterable, O extends CombineOptions<S>>
       }
     }
   };
-  return iterableHelpers(ci);
+  return withHelpers(ci);
 }
 
+
+/* By default, the helpers are added to each async iterable the library creates as own, non-enumerable
+  properties, exactly as `iterableHelpers()` does for any other object. Calling `inheritHelpers(true)` makes
+  the iterables subsequently created by the library (by the helpers, merge, combine and the queues) inherit
+  the helpers from a shared prototype instead. This is quicker to create, but is visible to code that inspects
+  objects (eg. `Object.getOwnPropertyNames()`, `Object.hasOwn()`, `Object.getPrototypeOf()`).
+  `iterableHelpers()` always adds own properties, so it can still augment any object that implements the
+  AsyncIterable interface. Boxed values of iterable properties are unaffected: giving each property its own
+  prototype made reading them (the most frequent operation) up to 2.7x slower in V8.
+*/
+let helpersInherited = false;
+let helpersPrototype: AsyncIterableHelpers | undefined;
+export function inheritHelpers(inherit: boolean) {
+  helpersInherited = inherit;
+}
+
+// Attach the helpers to an AsyncIterable created by this library
+function withHelpers<A extends AsyncIterable<any>>(ai: A): A & AsyncExtraIterable<A extends AsyncIterable<infer T> ? T : unknown> {
+  if (!helpersInherited)
+    return iterableHelpers(ai);
+
+  const proto = helpersPrototype ??= assignHidden(Object.create(Object.prototype), asyncExtras);
+  Object.setPrototypeOf(ai, proto);
+  if (DEBUG && !(iteratorCallSite in ai)) Object.defineProperty(ai, iteratorCallSite, { value: new Error().stack });
+  return ai as A extends AsyncIterable<infer T> ? AsyncExtraIterable<T> & A : never;
+}
 
 function isExtraIterable<T>(i: any): i is AsyncExtraIterable<T> {
   return isAsyncIterable(i)
@@ -640,7 +715,7 @@ export function generatorHelpers<G extends (...args: any[]) => R, R extends Asyn
   } as (...args: Parameters<G>) => ReturnType<G> & AsyncExtraIterable<ReturnType<G> extends AsyncGenerator<infer T> ? T : unknown>
 }
 
-/* AsyncIterable helpers, which can be attached to an AsyncIterator with `withHelpers(ai)`, and invoked directly for foreign asyncIterators */
+/* AsyncIterable helpers, which can be attached to an AsyncIterator with `iterableHelpers(ai)`, and invoked directly for foreign asyncIterators */
 
 /* types that accept Partials as potentiallu async iterators, since we permit this IN TYPING so
   iterable properties don't complain on every access as they are declared as V & Partial<AsyncIterable<V>>
@@ -685,8 +760,7 @@ export function filterMap<U extends PartialIterable, R>(source: U,
 ): AsyncExtraIterable<R> {
   let ai: AsyncIterator<HelperAsyncIterable<U>>;
   function done(v: IteratorResult<HelperAsyncIterator<Required<U>[typeof Symbol.asyncIterator]>, any> | undefined){
-    // @ts-ignore - remove references for GC
-    ai = fai = null;
+    ai = fai = null!;
     prev = Ignore;
     return { done: true, value: v?.value }
   }
@@ -735,7 +809,7 @@ export function filterMap<U extends PartialIterable, R>(source: U,
             ).catch(ex => {
               // The callback threw
               prev = Ignore; // Remove reference for GC
-              const sourceResponse = ai.throw?.(ex) ?? ai.return?.(ex);
+              const sourceResponse = ai?.throw?.(ex) ?? ai?.return?.(ex);
               // Terminate the source (ai) and consumer (reject)
               if (isPromiseLike(sourceResponse)) sourceResponse.then(reject, reject);
               else reject({ done: true, value: sourceResponse })
@@ -755,7 +829,7 @@ export function filterMap<U extends PartialIterable, R>(source: U,
       }
     }
   };
-  return iterableHelpers(fai)
+  return withHelpers(fai)
 }
 
 function map<U extends PartialIterable, R>(this: U, mapper: Mapper<HelperAsyncIterable<U>, R>): AsyncExtraIterable<R> {
@@ -791,8 +865,7 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
   function step(it?: IteratorResult<T, any>) {
     if (it) current?.resolve(it);
     if (it?.done) {
-      // @ts-ignore: release reference
-      current = null;
+      current = null!;
     } else {
       current = deferred<IteratorResult<T>>();
       if (ai) {
@@ -800,8 +873,7 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
           .then(step)
           .catch(error => {
             current?.reject({ done: true, value: error });
-            // @ts-ignore: release reference
-            current = null;
+            current = null!;
           });
         } else {
           current.resolve({ done: true, value: undefined });
@@ -811,8 +883,7 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
 
   function done(v: IteratorResult<HelperAsyncIterator<Required<U>[typeof Symbol.asyncIterator]>, any> | undefined) {
     const result = { done: true, value: v?.value };
-    // @ts-ignore: remove references for GC
-    ai = mai = current = null;
+    ai = mai = current = null!;
     return result;
   }
 
@@ -851,8 +922,45 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
       };
     }
   };
-  return iterableHelpers(mai);
+  return withHelpers(mai);
 }
+
+/* The helpers as plain functions that take the source as their first parameter, so they can be used with any async
+  iterable, whether or not it has had the helpers attached. This is particularly useful for iterable properties,
+  whose helpers are typed as optional, so `Iterators.map(this.count, fn)` can be used in place of `this.count.map!(fn)`.
+  `filterMap`, `merge` and `combine` are already exported in this form. Note that `combine` (unlike the helper member)
+  has no implicit `_this` source. The method implementations are unchanged (and keep their `name`).
+*/
+function mapOf<U extends PartialIterable, R>(source: U, mapper: Mapper<HelperAsyncIterable<U>, R>): AsyncExtraIterable<R> {
+  return filterMap(source, mapper);
+}
+function filterOf<U extends PartialIterable>(source: U, fn: (o: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>> {
+  return filter.call(source, fn) as AsyncExtraIterable<HelperAsyncIterable<U>>;
+}
+function uniqueOf<U extends PartialIterable>(source: U, fn?: (next: HelperAsyncIterable<U>, prev: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>> {
+  return unique.call(source, fn) as AsyncExtraIterable<HelperAsyncIterable<U>>;
+}
+function initiallyOf<U extends PartialIterable, I extends HelperAsyncIterable<U> = HelperAsyncIterable<U>>(source: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I> {
+  return initially.call(source, initValue) as AsyncExtraIterable<HelperAsyncIterable<U> | I>;
+}
+function waitForOf<U extends PartialIterable>(source: U, cb: (done: (value: void | PromiseLike<void>) => void) => void): AsyncExtraIterable<HelperAsyncIterable<U>> {
+  return waitFor.call(source, cb) as AsyncExtraIterable<HelperAsyncIterable<U>>;
+}
+function multiOf<U extends PartialIterable>(source: U): AsyncExtraIterable<HelperAsyncIterable<U>> {
+  return multi.call(source) as AsyncExtraIterable<HelperAsyncIterable<U>>;
+}
+function consumeOf<U extends PartialIterable>(source: U, f?: (u: HelperAsyncIterable<U>) => void | PromiseLike<void>): Promise<void> {
+  return consume.call(source, f);
+}
+export {
+  mapOf as map,
+  filterOf as filter,
+  uniqueOf as unique,
+  initiallyOf as initially,
+  waitForOf as waitFor,
+  multiOf as multi,
+  consumeOf as consume
+};
 
 export function augmentGlobalAsyncGenerators() {
   let g = (async function* () { })();

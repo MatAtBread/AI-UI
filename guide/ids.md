@@ -14,7 +14,7 @@ Below we have an example of a extended tag that represents an arbitrary type "Pr
 const InfoBlock = div.extended({
   declare: {
     // some data type this extended tag should represent
-    product: undefined as ProductInfo,
+    product: undefined as unknown as ProductInfo,
     updateStockLevel(){
       // ????
     }
@@ -43,7 +43,7 @@ The problems is how to refer to the checkbox from inside the `declare: updateSto
 const InfoBlock = div.extended({
   declare: {
     // some data type this extended tag should represent
-    product: undefined as ProductInfo,
+    product: undefined as unknown as ProductInfo,
 +   updateStockLevel():void {}
 -   updateStockLevel(){
 -     // ????
@@ -114,7 +114,7 @@ const InfoBlock = div.extended({
   },
   declare: {
     // some data type this extended tag should represent
-    product: undefined as ProductInfo,
+    product: undefined as unknown as ProductInfo,
     updateStockLevel(){
       // this.ids.stockLevel is an input, so it must have a checked property
       this.ids.stockLevel.checked = this.product.stock > 0;
