@@ -15,6 +15,73 @@ export * as Iterators from './iterators.js';
 export const UniqueID = Symbol("Unique ID");
 const trackNodes = Symbol("trackNodes");
 const trackLegacy = Symbol("onRemovalFromDOM");
+
+/* Support for HTML attribute names in createElement (htm, JSX) (#59). AI-UI assigns element properties, so
+  `class`, `for`, `tabindex`, `data-*` etc. (which aren't property names) would otherwise be ignored. Each base
+  tag creator has an `htmlAttributeInfo`, describing the elements it creates. */
+const htmlAttributeInfo = Symbol("htmlAttributeInfo");
+type HtmlAttributeInfo = {
+  namespaced: boolean;
+  sample(): Element; // An element of the type the tag creator makes, used to test for property names
+  caseMap(): Map<string, string>; // Lower-case property names that differ from the property name, eg. tabindex -> tabIndex
+};
+const htmlAttributeAliases: Record<string, string> = { class: 'className', for: 'htmlFor' };
+
+/* Translate HTML attribute names in `attrs` into the property names the tag creator expects. Names that don't
+  correspond to a property (such as data-* and aria-*) are returned separately, to be set with setAttribute */
+function fromHtmlAttributes(creator: any, attrs: Record<string, any>): [props: Record<string, any>, attributes: [string, string][] | undefined] {
+  let base = creator;
+  while (base && !(htmlAttributeInfo in base)) base = base.super;
+  const info: HtmlAttributeInfo | undefined = base?.[htmlAttributeInfo];
+  if (!info) return [attrs, undefined];
+
+  // True if `k` is declared by an extended tag
+  const isDeclared = (k: string) => {
+    for (let f = creator; f?.definition; f = f.super) {
+      const d = f.definition;
+      if ((d.declare && k in d.declare) || (d.iterable && k in d.iterable) || (d.override && k in d.override)) return true;
+    }
+    return false;
+  }
+
+  let props: Record<string, any> | undefined;
+  let attributes: [string, string][] | undefined;
+  for (const k of Object.keys(attrs)) {
+    if (k in info.sample() || isDeclared(k)) continue;
+
+    const v = attrs[k];
+    const isStatic = v === null || v === undefined || ['string', 'number', 'boolean', 'bigint'].includes(typeof v);
+    let prop: string | undefined;
+    let asAttribute = false;
+    if (k === 'class' && info.namespaced) {
+      asAttribute = true; // Namespaced elements (eg. SVG) have a read-only className
+    } else if (k in htmlAttributeAliases) {
+      prop = htmlAttributeAliases[k];
+    } else if (k === k.toLowerCase()) {
+      if (!k.startsWith('data-') && !k.startsWith('aria-'))
+        prop = info.caseMap().get(k.replaceAll('-', ''));
+      if (!prop && k.includes('-'))
+        asAttribute = true;
+    }
+
+    if (asAttribute && !isStatic) {
+      // We can't use setAttribute for Promises, async iterables, etc. so leave it as it is
+      if (DEBUG) console.warn(`createElement: attribute "${k}" is not a property, so it needs a static value`);
+      continue;
+    }
+
+    if (prop || asAttribute) {
+      props ??= { ...attrs };
+      delete props[k];
+      if (prop) {
+        props[prop] = v;
+      } else if (v !== false && v !== null && v !== undefined) {
+        (attributes ??= []).push([k, v === true ? '' : String(v)]);
+      }
+    }
+  }
+  return [props ?? attrs, attributes];
+}
 const aiuiExtendedTagStyles = "--ai-ui-extended-tag-styles";
 
 const logNode = DEBUG
@@ -882,11 +949,20 @@ export const tag = <TagLoader>function <Tags extends string,
     // Setting this[0] = 3 marks the element as dynamic, which stops htm re-using the same DOM node every time the
     // template is evaluated - fine for a virtual DOM, but a real DOM node can only be in one place (#58).
     if (Array.isArray(this)) this[0] = 3;
-    return isNode(name) ? name
-    : typeof name === 'string' && name in baseTagCreators ? baseTagCreators[name](attrs, children)
-    : name === baseTagCreators.createElement ? [...nodes(...children)]
-    : typeof name === 'function' ? name(attrs, children)
-    : DynamicElementError({ error: new Error("Illegal type in createElement:" + name) })
+    if (isNode(name)) return name;
+    if (name === baseTagCreators.createElement) return [...nodes(...children)];
+    const creator: ((attrs: any, children: ChildTags[]) => Node) | undefined =
+      typeof name === 'string' && name in baseTagCreators ? baseTagCreators[name] as any
+      : typeof name === 'function' ? name as any
+      : undefined;
+    if (!creator)
+      return DynamicElementError({ error: new Error("Illegal type in createElement:" + name) });
+
+    // Translate any HTML attribute names (#59)
+    const [props, attributes] = attrs && typeof attrs === 'object' ? fromHtmlAttributes(creator, attrs) : [attrs, undefined];
+    const e = creator(props, children);
+    if (attributes && isElement(e)) for (const [k, v] of attributes) e.setAttribute(k, v);
+    return e;
   }
 
   // @ts-ignore
@@ -947,6 +1023,25 @@ export const tag = <TagLoader>function <Tags extends string,
     })
 
     Object.defineProperty(tagCreator, "name", { value: '<' + k + '>' });
+
+    // Created when first needed by createElement
+    let sample: Element | undefined;
+    let caseMap: Map<string, string> | undefined;
+    const attrInfo: HtmlAttributeInfo = {
+      namespaced: Boolean(nameSpace),
+      sample: () => sample ??= nameSpace ? thisDoc.createElementNS(nameSpace as string, k.toLowerCase()) : thisDoc.createElement(k),
+      caseMap() {
+        if (!caseMap) {
+          caseMap = new Map();
+          for (const p in attrInfo.sample()) {
+            const l = p.toLowerCase();
+            if (l !== p && !caseMap.has(l)) caseMap.set(l, p);
+          }
+        }
+        return caseMap;
+      }
+    };
+    Object.defineProperty(tagCreator, htmlAttributeInfo, { value: attrInfo });
     // @ts-ignore
     return baseTagCreators[k] = includingExtender;
   }

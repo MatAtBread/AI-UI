@@ -67,6 +67,8 @@ document.body.append(html`
 
 Either build of htm works. The default build (`htm`) caches the static parts of each template and returns the same object each time the template is evaluated; that's fine for a virtual DOM, but AI-UI creates real DOM nodes, and a node can only be in one place. AI-UI's `createElement` turns this caching off, so each evaluation creates new nodes. `htm/mini` doesn't cache at all, and is smaller.
 
+AI-UI sets element *properties*, not attributes, so tag functions and JSX use DOM property names (`className`, `htmlFor`, `tabIndex`, `dataset`). Templates written for htm usually use HTML attribute names, so `createElement` translates them: `class` becomes `className` and `for` becomes `htmlFor`, a lower-case name that matches a property of the element in any case is mapped to it (`tabindex` becomes `tabIndex`, `readonly` becomes `readOnly`), and any other name containing a `-` (such as `data-*` and `aria-*`) is set with `setAttribute`. Attributes set with `setAttribute` need a static value (a string, number or boolean; `false`, `null` and `undefined` omit the attribute), not a Promise or async iterator. Property names, and the names declared by extended tags, are passed through unchanged.
+
 You can see this example here: [source](./examples/ts/htm.ts), [Live demo](https://raw.githack.com/MatAtBread/AI-UI/main/guide/examples/ts/ts-example.html?htm.ts)
 
 ## Should I use JSX?
