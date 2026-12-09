@@ -840,9 +840,16 @@ function filter<U extends PartialIterable>(this: U, fn: (o: HelperAsyncIterable<
   return filterMap(this, async o => (await fn(o) ? o : Ignore));
 }
 
-function unique<U extends PartialIterable>(this: U, fn?: (next: HelperAsyncIterable<U>, prev: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>> {
-  return fn
-    ? filterMap(this, async (o, p) => (p === Ignore || await fn(o, p)) ? o : Ignore)
+/* `isDifferent(next, prev)` returns true if `next` should be yielded, ie. it is different from `prev` (#60).
+  The default drops values that are `===` to the previous value. */
+function unique<U extends PartialIterable>(this: U, isDifferent?: (next: HelperAsyncIterable<U>, prev: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>> {
+  return isDifferent
+    ? filterMap(this, (o, p) => {
+      if (p === Ignore) return o;
+      // Only wait if the function is async, so a synchronous test doesn't add a microtask per value
+      const d = isDifferent(o, p);
+      return isPromiseLike(d) ? d.then(d => d ? o : Ignore) : d ? o : Ignore;
+    })
     : filterMap(this, (o, p) => o === p ? Ignore : o);
 }
 
@@ -938,8 +945,8 @@ function mapOf<U extends PartialIterable, R>(source: U, mapper: Mapper<HelperAsy
 function filterOf<U extends PartialIterable>(source: U, fn: (o: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>> {
   return filter.call(source, fn) as AsyncExtraIterable<HelperAsyncIterable<U>>;
 }
-function uniqueOf<U extends PartialIterable>(source: U, fn?: (next: HelperAsyncIterable<U>, prev: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>> {
-  return unique.call(source, fn) as AsyncExtraIterable<HelperAsyncIterable<U>>;
+function uniqueOf<U extends PartialIterable>(source: U, isDifferent?: (next: HelperAsyncIterable<U>, prev: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>> {
+  return unique.call(source, isDifferent) as AsyncExtraIterable<HelperAsyncIterable<U>>;
 }
 function initiallyOf<U extends PartialIterable, I = HelperAsyncIterable<U>>(source: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I> {
   return initially.call(source, initValue) as AsyncExtraIterable<HelperAsyncIterable<U> | I>;

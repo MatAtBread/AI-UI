@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `unique(fn)`: the docs now say what the code has always done: `fn(next, prev)` must return `true` when the values are *different* (so `next` is yielded). The parameter is renamed `isDifferent`. Behaviour is unchanged, except that a synchronous function no longer adds a microtask per value (#60).
 - `createElement` is safe to use with the default (caching) build of htm. Before, every instance of a component built with an htm template shared the same DOM nodes for its static elements, so only the last instance kept them. `createElement` is now a `function` (not an arrow function), so it can see the `this` that htm passes. `htm/mini` was not affected (#58).
 - Types: `elt instanceof SomeTag` (for base and extended tag functions) now narrows `elt` to the type of element the tag function creates, including its declared and iterable properties. Requires TypeScript 5.3 or later; older versions ignore the narrowing as before (#61).
 - Types: `initially()` (helper and standalone) accepts an initial value of any type, as documented, so a placeholder such as `once(rows).initially('Loading…')` type-checks. The result is typed as a union of the iterable's type and the initial value's type (#62).

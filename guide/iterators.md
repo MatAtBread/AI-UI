@@ -188,16 +188,25 @@ for await (const x of counter3.filter(num => num % 2 === 0)) {
 ```
 ## unique
 ```typescript
-function unique<U>(this: AsyncIterable<U>, fn?: (next: U, prev: U) => boolean | PromiseLike<boolean>): AsyncIterable<U>
+function unique<U>(this: AsyncIterable<U>, isDifferent?: (next: U, prev: U) => boolean | PromiseLike<boolean>): AsyncIterable<U>
 ```
 
-Filter the results of an async iterable to remove duplicate values. The optional specifed function can be used to test for equality. By default, the test is the JavaScript strict equality operator "===". To compare objects, arrays or other compound objects, you can provide your own comparison function
+Filter the results of an async iterable to remove consecutive duplicate values. By default, a value is dropped if it is strictly equal (`===`) to the previous value yielded. The first value is always yielded.
 
 ```javascript
 for await (const x of counter3.map(n => Math.floor(n / 2)).unique()) {
   console.log(x); // 0,1,2,3,4
 }
 ```
+
+To compare objects, arrays or other compound values, pass your own function. **It must return `true` if the values are *different*** (so `next` is yielded) and `false` if they are the same (so `next` is dropped). This is the opposite of an equality test:
+
+```javascript
+// Only yield when the `id` changes
+users.unique((next, prev) => next.id !== prev.id)
+```
+
+If the function returns a Promise, `unique` waits for it before deciding.
 
 
 ## initially
