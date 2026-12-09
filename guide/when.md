@@ -102,6 +102,17 @@ const SearcPanel = div.extended({
 });
 ```
 
+## `'@start'` pseudo-event selector.
+
+The `'@start'` pseudo-event selector tells `when` to fire an empty event `{}` once, immediately, without waiting for the element to be mounted. Use it when a value should be computed straight away and then again on each subsequent event:
+
+```typescript
+  // Compute `label` now, and again every time the element is clicked
+  label: this.when('click', '@start')(_ => `Clicked ${count++} times`)
+```
+
+Unlike `'@ready'`, `'@start'` doesn't wait for the elements referenced in the parameter list to exist, so a mapper that reads them (via `this.ids`) may find they are not there yet. On its own, `when('@start')` yields once and then ends.
+
 The return value of `when` is an async iterator that is the merged result of all the parameters. Helpers are installed on the result, so you can `map`, `filter`, etc. The return value can also capture a function that is used as a mapper, so:
 
 ```typescript

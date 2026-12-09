@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `when('@start')` on its own now yields once and ends. Before, it yielded `{}` forever in a microtask loop (#57). `'@start'` is now documented in [when.md](../guide/when.md).
+
 ## 0.20.0
 
 This release is mostly about reliability and speed, and nearly all existing code works unchanged. It fixes three memory leaks:

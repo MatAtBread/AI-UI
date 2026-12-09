@@ -265,11 +265,19 @@ export function when<S extends WhenParameters>(container: Element, ...sources: S
         : what);
 
   if (sources.includes('@start')) {
+    // NB: use a flag, not by replacing `next`, as `for await` reads `next` only once (#57)
+    let started = false;
     const start: AsyncIterableIterator<{}> = {
       [Symbol.asyncIterator]: () => start,
       next() {
-        start.next = () => Promise.resolve({ done: true, value: undefined })
-        return Promise.resolve({ done: false, value: {} })
+        if (started)
+          return Promise.resolve({ done: true, value: undefined });
+        started = true;
+        return Promise.resolve({ done: false, value: {} });
+      },
+      return(v?: any) {
+        started = true;
+        return Promise.resolve({ done: true, value: v });
       }
     };
     iterators.push(start);
