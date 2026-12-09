@@ -861,19 +861,20 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
   let current: DeferredPromise<IteratorResult<T, any>>;
   let ai: AsyncIterator<T, any, undefined> | undefined = undefined;
 
-  // The source has produced a new result
+  // The source has produced a new result. When the source has finished (or failed), `current` keeps
+  // the final (resolved or rejected) promise, so consumers that call `next()` later get the same result (#55)
   function step(it?: IteratorResult<T, any>) {
     if (it) current?.resolve(it);
-    if (it?.done) {
-      current = null!;
-    } else {
+    if (!it?.done) {
       current = deferred<IteratorResult<T>>();
       if (ai) {
+        const c = current;
         ai.next()
           .then(step)
           .catch(error => {
-            current?.reject({ done: true, value: error });
-            current = null!;
+            // Suppress the unhandled rejection warning if no consumer is waiting
+            c.catch(() => { });
+            c.reject({ done: true, value: error });
           });
         } else {
           current.resolve({ done: true, value: undefined });

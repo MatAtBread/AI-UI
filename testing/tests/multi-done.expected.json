@@ -1,0 +1,21 @@
+[
+  [1,"mapped value",1],
+  [2,"mapped value",2],
+  [3,"mapped",["ok",null]],
+  [4,"direct",1],
+  [5,"mapped",10],
+  [6,"direct",2],
+  [7,"mapped",20],
+  [8,"direct \\+ mapped",["ok",[null,null]]],
+  [9,"first",{"value":1,"done":false}],
+  [10,"end",{"value":null,"done":true}],
+  [11,"after end",{"value":null,"done":true}],
+  [12,"new consumer after end",{"value":null,"done":true}],
+  [13,"first",["ok",{"value":1,"done":false}]],
+  [14,"throws",["err","src failed"]],
+  [15,"after throw",["err","src failed"]],
+  [16,"filtered",1],
+  [17,"filtered",3],
+  [18,"filter after end",["ok",null]],
+  [19,"DOM","<span>3</span><span>30</span>"]
+]

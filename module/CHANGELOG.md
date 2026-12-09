@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `multi()`: calling `next()` after the source has finished now returns `{ done: true }` (or, if the source threw, the same rejection), rather than `null`. Before, helpers chained on a `multi()` of a finite source (`.map()`, `.filter()`...) threw `TypeError: Cannot read properties of null` at the end of the stream, and in the DOM the final value was replaced by the error comment (#55).
 - `when('@start')` on its own now yields once and ends. Before, it yielded `{}` forever in a microtask loop (#57). `'@start'` is now documented in [when.md](../guide/when.md).
 
 ## 0.20.0
