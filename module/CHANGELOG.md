@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.1
 
 - `createElement` (used by htm and JSX) accepts HTML attribute names. `class` and `for` are mapped to `className` and `htmlFor`, lower-case names are mapped to the matching element property (`tabindex` to `tabIndex`), and other hyphenated names (`data-*`, `aria-*`) are set with `setAttribute` (static values only). Before, all of these were silently ignored. Typed JSX is unaffected, as its types already require property names (#59).
 - `multi()`, and so iterable properties: a consumer that falls behind (for example, one chained through `.unique()` or an `async` mapper, during a burst of assignments) is given the most recent value it missed when it next calls `next()`, rather than waiting for the next value. Before, such a consumer could miss the final value of a burst and keep showing a stale value (#56).
