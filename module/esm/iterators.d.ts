@@ -96,13 +96,13 @@ export declare function filterMap<U extends PartialIterable, R>(source: U, fn: M
 declare function map<U extends PartialIterable, R>(this: U, mapper: Mapper<HelperAsyncIterable<U>, R>): AsyncExtraIterable<R>;
 declare function filter<U extends PartialIterable>(this: U, fn: (o: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>>;
 declare function unique<U extends PartialIterable>(this: U, fn?: (next: HelperAsyncIterable<U>, prev: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>>;
-declare function initially<U extends PartialIterable, I extends HelperAsyncIterable<U> = HelperAsyncIterable<U>>(this: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I>;
+declare function initially<U extends PartialIterable, I = HelperAsyncIterable<U>>(this: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I>;
 declare function waitFor<U extends PartialIterable>(this: U, cb: (done: (value: void | PromiseLike<void>) => void) => void): AsyncExtraIterable<HelperAsyncIterable<U>>;
 declare function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsyncIterable<U>>;
 declare function mapOf<U extends PartialIterable, R>(source: U, mapper: Mapper<HelperAsyncIterable<U>, R>): AsyncExtraIterable<R>;
 declare function filterOf<U extends PartialIterable>(source: U, fn: (o: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>>;
 declare function uniqueOf<U extends PartialIterable>(source: U, fn?: (next: HelperAsyncIterable<U>, prev: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>>;
-declare function initiallyOf<U extends PartialIterable, I extends HelperAsyncIterable<U> = HelperAsyncIterable<U>>(source: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I>;
+declare function initiallyOf<U extends PartialIterable, I = HelperAsyncIterable<U>>(source: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I>;
 declare function waitForOf<U extends PartialIterable>(source: U, cb: (done: (value: void | PromiseLike<void>) => void) => void): AsyncExtraIterable<HelperAsyncIterable<U>>;
 declare function multiOf<U extends PartialIterable>(source: U): AsyncExtraIterable<HelperAsyncIterable<U>>;
 declare function consumeOf<U extends PartialIterable>(source: U, f?: (u: HelperAsyncIterable<U>) => void | PromiseLike<void>): Promise<void>;

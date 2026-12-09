@@ -667,21 +667,21 @@ function multi() {
     const consumers = new Set();
     let current;
     let ai = undefined;
-    // The source has produced a new result
+    // The source has produced a new result. When the source has finished (or failed), `current` keeps
+    // the final (resolved or rejected) promise, so consumers that call `next()` later get the same result (#55)
     function step(it) {
         if (it)
             current?.resolve(it);
-        if (it?.done) {
-            current = null;
-        }
-        else {
+        if (!it?.done) {
             current = deferred();
             if (ai) {
+                const c = current;
                 ai.next()
                     .then(step)
                     .catch(error => {
-                    current?.reject({ done: true, value: error });
-                    current = null;
+                    // Suppress the unhandled rejection warning if no consumer is waiting
+                    c.catch(() => { });
+                    c.reject({ done: true, value: error });
                 });
             }
             else {

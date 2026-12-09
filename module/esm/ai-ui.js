@@ -761,13 +761,19 @@ export const tag = function (_1, _2, _3) {
         }
         return extendTag;
     }
-    const createElement = (name, attrs, ...children) => 
     // @ts-ignore: Expression produces a union type that is too complex to represent.ts(2590)
-    isNode(name) ? name
-        : typeof name === 'string' && name in baseTagCreators ? baseTagCreators[name](attrs, children)
-            : name === baseTagCreators.createElement ? [...nodes(...children)]
-                : typeof name === 'function' ? name(attrs, children)
-                    : DynamicElementError({ error: new Error("Illegal type in createElement:" + name) });
+    const createElement = function (name, attrs, ...children) {
+        // The default (caching) build of htm calls this with `this` set to the template's operation list (an array).
+        // Setting this[0] = 3 marks the element as dynamic, which stops htm re-using the same DOM node every time the
+        // template is evaluated - fine for a virtual DOM, but a real DOM node can only be in one place (#58).
+        if (Array.isArray(this))
+            this[0] = 3;
+        return isNode(name) ? name
+            : typeof name === 'string' && name in baseTagCreators ? baseTagCreators[name](attrs, children)
+                : name === baseTagCreators.createElement ? [...nodes(...children)]
+                    : typeof name === 'function' ? name(attrs, children)
+                        : DynamicElementError({ error: new Error("Illegal type in createElement:" + name) });
+    };
     // @ts-ignore
     const baseTagCreators = {
         createElement
