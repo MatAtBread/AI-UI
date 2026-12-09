@@ -1,0 +1,8 @@
+[
+  [1,"htm","<div><h3>One</h3><p>Static <b>text</b></p></div><div><h3>Two</h3><p>Static <b>text</b></p></div><div><h3>Three</h3><p>Static <b>text</b></p></div>"],
+  [2,"htm","static","<span>static</span><span>static</span>"],
+  [3,"htm/mini","<div><h3>One</h3><p>Static <b>text</b></p></div><div><h3>Two</h3><p>Static <b>text</b></p></div><div><h3>Three</h3><p>Static <b>text</b></p></div>"],
+  [4,"htm/mini","static","<span>static</span><span>static</span>"],
+  [5,"direct","<div>hi</div>"],
+  [6,"method","<span>ho</span>"]
+]

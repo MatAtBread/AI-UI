@@ -7,6 +7,7 @@
   "devDependencies": {
     "colors": "^1.4.0",
     "esbuild": "^0.25.10",
+    "htm": "^3.1.1",
     "jsdom": "^27.0.0",
     "ts-loader": "^9.5.4",
     "ts-node": "^10.9.2",

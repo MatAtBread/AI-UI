@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `createElement` is safe to use with the default (caching) build of htm. Before, every instance of a component built with an htm template shared the same DOM nodes for its static elements, so only the last instance kept them. `createElement` is now a `function` (not an arrow function), so it can see the `this` that htm passes. `htm/mini` was not affected (#58).
 - Types: `elt instanceof SomeTag` (for base and extended tag functions) now narrows `elt` to the type of element the tag function creates, including its declared and iterable properties. Requires TypeScript 5.3 or later; older versions ignore the narrowing as before (#61).
 - Types: `initially()` (helper and standalone) accepts an initial value of any type, as documented, so a placeholder such as `once(rows).initially('Loading…')` type-checks. The result is typed as a union of the iterable's type and the initial value's type (#62).
 - `multi()`: calling `next()` after the source has finished now returns `{ done: true }` (or, if the source threw, the same rejection), rather than `null`. Before, helpers chained on a `multi()` of a finite source (`.map()`, `.filter()`...) threw `TypeError: Cannot read properties of null` at the end of the stream, and in the DOM the final value was replaced by the error comment (#55).

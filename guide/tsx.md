@@ -64,6 +64,9 @@ document.body.append(html`
 `);
 
 ```
+
+Either build of htm works. The default build (`htm`) caches the static parts of each template and returns the same object each time the template is evaluated; that's fine for a virtual DOM, but AI-UI creates real DOM nodes, and a node can only be in one place. AI-UI's `createElement` turns this caching off, so each evaluation creates new nodes. `htm/mini` doesn't cache at all, and is smaller.
+
 You can see this example here: [source](./examples/ts/htm.ts), [Live demo](https://raw.githack.com/MatAtBread/AI-UI/main/guide/examples/ts/ts-example.html?htm.ts)
 
 ## Should I use JSX?
