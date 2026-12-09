@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Types: `elt instanceof SomeTag` (for base and extended tag functions) now narrows `elt` to the type of element the tag function creates, including its declared and iterable properties. Requires TypeScript 5.3 or later; older versions ignore the narrowing as before (#61).
 - Types: `initially()` (helper and standalone) accepts an initial value of any type, as documented, so a placeholder such as `once(rows).initially('Loading…')` type-checks. The result is typed as a union of the iterable's type and the initial value's type (#62).
 - `multi()`: calling `next()` after the source has finished now returns `{ done: true }` (or, if the source threw, the same rejection), rather than `null`. Before, helpers chained on a `multi()` of a finite source (`.map()`, `.filter()`...) threw `TypeError: Cannot read properties of null` at the end of the stream, and in the DOM the final value was replaced by the error comment (#55).
 - `when('@start')` on its own now yields once and ends. Before, it yielded `{}` forever in a microtask loop (#57). `'@start'` is now documented in [when.md](../guide/when.md).

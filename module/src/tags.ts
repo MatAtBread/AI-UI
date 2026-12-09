@@ -267,8 +267,9 @@ type ExTagCreator<Base extends object,
   definition?: Overrides & InstanceUniqueID; /* Contains the definitions & UniqueID for an extended tag. undefined for base tags */
   /* It has a name (set to a class or definition location), which is helpful when debugging */
   readonly name: string;
-  /* Can test if an element was created by this function or a base tag function */
-  [Symbol.hasInstance](elt: any): boolean;
+  /* Can test if an element was created by this function or a base tag function. Declared as a type predicate
+  so `instanceof` narrows to the type of element this function creates (TS 5.3+) */
+  [Symbol.hasInstance](elt: any): elt is ReadWriteAttributes<ReTypedEventHandlers<Base>>;
 } & InstanceUniqueID &
 // `Statics` here is that same as StaticReferences<Super, SuperDefs>, but the circular reference breaks TS
 // so we compute the Statics outside this type declaration as pass them as a result
