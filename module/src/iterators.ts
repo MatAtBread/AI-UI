@@ -756,16 +756,19 @@ function resolveSync<Z, R>(v: MaybePromised<Z>, then: (v: Z) => R, except: (x: a
 export function filterMap<U extends PartialIterable, R>(source: U,
   fn: Mapper<HelperAsyncIterable<U>, R>,
   initialValue: NoInfer<R> | Promise<NoInfer<R>> | typeof Ignore = Ignore,
-  prev: NoInfer<R> | typeof Ignore = Ignore
+  initialPrev: NoInfer<R> | typeof Ignore = Ignore
 ): AsyncExtraIterable<R> {
-  let ai: AsyncIterator<HelperAsyncIterable<U>>;
-  function done(v: IteratorResult<HelperAsyncIterator<Required<U>[typeof Symbol.asyncIterator]>, any> | undefined){
-    ai = fai = null!;
-    prev = Ignore;
-    return { done: true, value: v?.value }
-  }
   let fai: AsyncIterable<R> = {
     [Symbol.asyncIterator]() {
+      // Each iterator has its own source iterator and previous value, so (for example) two consumers of
+      // `x.map(f)`, where `x` is a multi(), each receive every value, and `prev` is that of the consumer (#56)
+      let ai: AsyncIterator<HelperAsyncIterable<U>>;
+      let prev = initialPrev;
+      function done(v: IteratorResult<HelperAsyncIterator<Required<U>[typeof Symbol.asyncIterator]>, any> | undefined){
+        ai = null!;
+        prev = Ignore;
+        return { done: true, value: v?.value }
+      }
       return {
         __proto__: fai,
 
@@ -867,11 +870,22 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
   const consumers = new Set<AsyncIterator<T>>();
   let current: DeferredPromise<IteratorResult<T, any>>;
   let ai: AsyncIterator<T, any, undefined> | undefined = undefined;
+  // The most recent value (not done) the source produced, and how many values it has produced. A consumer that
+  // calls next() after missing some values is given the most recent of them straight away, rather than waiting for
+  // the next one, so it always catches up with the final value of a burst (#56)
+  let latest: IteratorResult<T, any> | undefined;
+  let produced = 0;
 
   // The source has produced a new result. When the source has finished (or failed), `current` keeps
   // the final (resolved or rejected) promise, so consumers that call `next()` later get the same result (#55)
   function step(it?: IteratorResult<T, any>) {
-    if (it) current?.resolve(it);
+    if (it) {
+      if (!it.done) {
+        latest = it;
+        produced += 1;
+      }
+      current?.resolve(it);
+    }
     if (!it?.done) {
       current = deferred<IteratorResult<T>>();
       if (ai) {
@@ -892,11 +906,15 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
   function done(v: IteratorResult<HelperAsyncIterator<Required<U>[typeof Symbol.asyncIterator]>, any> | undefined) {
     const result = { done: true, value: v?.value };
     ai = mai = current = null!;
+    latest = undefined;
     return result;
   }
 
   let mai: AsyncIterable<T> = {
     [Symbol.asyncIterator]() {
+      // The number of source values this consumer has been given (or is waiting for). Undefined until its first
+      // next(), as a new consumer starts with the next value, not the latest one
+      let seen: number | undefined;
       return {
         __proto__: mai,
         next() {
@@ -905,6 +923,13 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
             step();
           }
           consumers.add(this);
+          if (seen !== undefined && seen < produced && latest) {
+            // This consumer has missed one or more values. Give it the most recent one
+            seen = produced;
+            return Promise.resolve(latest);
+          }
+          // Wait for the next value (or the final result if the source has finished)
+          seen = produced + 1;
           return current;
         },
 

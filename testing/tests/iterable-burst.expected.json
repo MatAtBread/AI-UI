@@ -1,0 +1,12 @@
+[
+  [1,"consume directly","final",5,"in order",true],
+  [2,"1 sync map","final",5,"in order",true],
+  [3,"3 sync maps","final",5,"in order",true],
+  [4,"unique","final",5,"in order",true],
+  [5,"async map","final",5,"in order",true],
+  [6,"filter","final",5,"in order",true],
+  [7,"unique\\(fn\\)","final",5,"in order",true],
+  [8,"object, two consumers",5,5],
+  [9,"shared mapped iterable",5,5],
+  [10,"DOM","<div id=\"u\">50</div><div id=\"a\">500</div>"]
+]

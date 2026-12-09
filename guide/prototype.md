@@ -171,7 +171,7 @@ c.count.consume!(n => console.log(n));         // Logs 1000. With the default ('
 
 The default keeps every distinct value, so an iterable property that is assigned frequently but never consumed holds every value it is assigned. Use `'latest'` if consumers only need the current state rather than every change. The value is the same in either case - this only affects what a consumer that starts late is sent.
 
-`'latest'` doesn't change what happens while consumers are attached: a value assigned while a consumer is busy (for example, awaiting something between values) is delivered only to the consumers waiting for it at the time.
+`'latest'` doesn't change what happens while consumers are attached. If several values are assigned while a consumer is busy (for example, awaiting something between values, or a few microtasks behind because of `unique()` or an `async` mapper), that consumer skips the intermediate values: when it next asks for a value, it receives the most recent one assigned. So every consumer always receives the final value of a burst of assignments.
 
 If you create iterable properties directly with `Iterators.defineIterableProperty(obj, name, value, backlog)`, the optional fourth parameter takes the same values, as does the optional second parameter of `Iterators.debounceQueueIteratableIterator(stop, backlog)`. The type of these values is exported as `IterableBacklog`.
 
