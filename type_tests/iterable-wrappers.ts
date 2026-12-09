@@ -1,5 +1,5 @@
 import type { TagCreator } from '../module/src/ai-ui';
-import { AsyncExtraIterable, map, filter, unique, initially, waitFor, multi, consume } from "../module/src/iterators";
+import { AsyncExtraIterable, map, filter, unique, initially, waitFor, multi, consume, once } from "../module/src/iterators";
 
 export type AssertEqual<T, Expected> = [T] extends [Expected]
   ? [Expected] extends [T]
@@ -41,4 +41,20 @@ async function* gen() { yield 'a' as const }
 {
   const m = map(gen(), s => s.length);
   type _1 = AssertEqual<typeof m, AsyncExtraIterable<number>>['true'];
+}
+
+// #62: initially() accepts an initial value of a different type to the iterable, such as a placeholder
+{
+  const rows = new Promise<HTMLDivElement[]>(() => {});
+  const i = initially(once(rows), 'Loading…');
+  type _1 = AssertEqual<typeof i, AsyncExtraIterable<HTMLDivElement[] | string>>['true'];
+  div(i);
+
+  const j = once(rows).initially('Loading…');
+  type _2 = AssertEqual<typeof j, AsyncExtraIterable<HTMLDivElement[] | string>>['true'];
+  div(j);
+
+  // The same type is still inferred when the initial value matches
+  const k = map(gen(), s => s.length).initially(0);
+  type _3 = AssertEqual<typeof k, AsyncExtraIterable<number>>['true'];
 }

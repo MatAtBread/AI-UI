@@ -846,8 +846,8 @@ function unique<U extends PartialIterable>(this: U, fn?: (next: HelperAsyncItera
     : filterMap(this, (o, p) => o === p ? Ignore : o);
 }
 
-function initially<U extends PartialIterable, I extends HelperAsyncIterable<U> = HelperAsyncIterable<U>>(this: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I> {
-  return filterMap(this, o => o, initValue);
+function initially<U extends PartialIterable, I = HelperAsyncIterable<U>>(this: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I> {
+  return filterMap<U, HelperAsyncIterable<U> | I>(this, o => o, initValue);
 }
 
 function waitFor<U extends PartialIterable>(this: U, cb: (done: (value: void | PromiseLike<void>) => void) => void): AsyncExtraIterable<HelperAsyncIterable<U>> {
@@ -941,7 +941,7 @@ function filterOf<U extends PartialIterable>(source: U, fn: (o: HelperAsyncItera
 function uniqueOf<U extends PartialIterable>(source: U, fn?: (next: HelperAsyncIterable<U>, prev: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>> {
   return unique.call(source, fn) as AsyncExtraIterable<HelperAsyncIterable<U>>;
 }
-function initiallyOf<U extends PartialIterable, I extends HelperAsyncIterable<U> = HelperAsyncIterable<U>>(source: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I> {
+function initiallyOf<U extends PartialIterable, I = HelperAsyncIterable<U>>(source: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I> {
   return initially.call(source, initValue) as AsyncExtraIterable<HelperAsyncIterable<U> | I>;
 }
 function waitForOf<U extends PartialIterable>(source: U, cb: (done: (value: void | PromiseLike<void>) => void) => void): AsyncExtraIterable<HelperAsyncIterable<U>> {
