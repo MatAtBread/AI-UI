@@ -2,6 +2,10 @@
 
 ## 0.20.1
 
+New guide: [Thinking in AI-UI: writing idiomatic components](../guide/thinking-in-ai-ui.md) explains how the features work together, and how to recognise code that uses the AI-UI API without following its model (for example, keeping the DOM in step with state by hand inside `constructed()`). It is written for LLMs and coding assistants writing AI-UI code, which should read it first, and is equally useful for people. It is linked from the README and the guide index.
+
+This release also fixes the following bugs:
+
 - `createElement` (used by htm and JSX) accepts HTML attribute names. `class` and `for` are mapped to `className` and `htmlFor`, lower-case names are mapped to the matching element property (`tabindex` to `tabIndex`), and other hyphenated names (`data-*`, `aria-*`) are set with `setAttribute` (static values only). Before, all of these were silently ignored. Typed JSX is unaffected, as its types already require property names (#59).
 - `multi()`, and so iterable properties: a consumer that falls behind (for example, one chained through `.unique()` or an `async` mapper, during a burst of assignments) is given the most recent value it missed when it next calls `next()`, rather than waiting for the next value. Before, such a consumer could miss the final value of a burst and keep showing a stale value (#56).
 - `filterMap`, and the helpers built on it (`map`, `filter`, `unique`, `initially`, `waitFor`): each `[Symbol.asyncIterator]()` call now has its own source iterator and previous value. Before, two consumers of the same mapped iterable shared one source iterator, so with a `multi()` source (including iterable properties) they competed for its values, shared `prev` (affecting `unique`), and one consumer returning closed the source for the other. Async generators return themselves from `[Symbol.asyncIterator]()`, so mapping one is unaffected. The `initially()` value is still given only to the first consumer (#56).
