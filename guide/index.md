@@ -1,5 +1,6 @@
 ## Using AI-UI in your web apps
 
+* [Thinking in AI-UI: writing idiomatic components](./thinking-in-ai-ui.md) - how the features work together. **Start here if you are an LLM or coding assistant writing AI-UI code.**
 * [Your first web page](./your-first-web-page.md)
 * [Dynamic content](./dynamic-content.md)
 * [Dynamic attributes](./dynamic-attributes.md)

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.20.1
+
+New guide: [Thinking in AI-UI: writing idiomatic components](../guide/thinking-in-ai-ui.md) explains how the features work together, and how to recognise code that uses the AI-UI API without following its model (for example, keeping the DOM in step with state by hand inside `constructed()`). It is written for LLMs and coding assistants writing AI-UI code, which should read it first, and is equally useful for people. It is linked from the README and the guide index.
+
+This release also fixes the following bugs:
+
+- `createElement` (used by htm and JSX) accepts HTML attribute names. `class` and `for` are mapped to `className` and `htmlFor`, lower-case names are mapped to the matching element property (`tabindex` to `tabIndex`), and other hyphenated names (`data-*`, `aria-*`) are set with `setAttribute` (static values only). Before, all of these were silently ignored. Typed JSX is unaffected, as its types already require property names (#59).
+- `multi()`, and so iterable properties: a consumer that falls behind (for example, one chained through `.unique()` or an `async` mapper, during a burst of assignments) is given the most recent value it missed when it next calls `next()`, rather than waiting for the next value. Before, such a consumer could miss the final value of a burst and keep showing a stale value (#56).
+- `filterMap`, and the helpers built on it (`map`, `filter`, `unique`, `initially`, `waitFor`): each `[Symbol.asyncIterator]()` call now has its own source iterator and previous value. Before, two consumers of the same mapped iterable shared one source iterator, so with a `multi()` source (including iterable properties) they competed for its values, shared `prev` (affecting `unique`), and one consumer returning closed the source for the other. Async generators return themselves from `[Symbol.asyncIterator]()`, so mapping one is unaffected. The `initially()` value is still given only to the first consumer (#56).
+- `unique(fn)`: the docs now say what the code has always done: `fn(next, prev)` must return `true` when the values are *different* (so `next` is yielded). The parameter is renamed `isDifferent`. Behaviour is unchanged, except that a synchronous function no longer adds a microtask per value (#60).
+- `createElement` is safe to use with the default (caching) build of htm. Before, every instance of a component built with an htm template shared the same DOM nodes for its static elements, so only the last instance kept them. `createElement` is now a `function` (not an arrow function), so it can see the `this` that htm passes. `htm/mini` was not affected (#58).
+- Types: `elt instanceof SomeTag` (for base and extended tag functions) now narrows `elt` to the type of element the tag function creates, including its declared and iterable properties. Requires TypeScript 5.3 or later; older versions ignore the narrowing as before (#61).
+- Types: `initially()` (helper and standalone) accepts an initial value of any type, as documented, so a placeholder such as `once(rows).initially('Loading…')` type-checks. The result is typed as a union of the iterable's type and the initial value's type (#62).
+- `multi()`: calling `next()` after the source has finished now returns `{ done: true }` (or, if the source threw, the same rejection), rather than `null`. Before, helpers chained on a `multi()` of a finite source (`.map()`, `.filter()`...) threw `TypeError: Cannot read properties of null` at the end of the stream, and in the DOM the final value was replaced by the error comment (#55).
+- `when('@start')` on its own now yields once and ends. Before, it yielded `{}` forever in a microtask loop (#57). `'@start'` is now documented in [when.md](../guide/when.md).
+
 ## 0.20.0
 
 This release is mostly about reliability and speed, and nearly all existing code works unchanged. It fixes three memory leaks:

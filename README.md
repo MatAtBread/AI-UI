@@ -95,6 +95,7 @@ The /esm directory contains unbundled ESM files with inline sourcemaps and TypeS
 Get started with simple, easy to maintain web pages that work seamlessly with user-input, remote data sources and other dynamic sources of data and interaction without the complexity of a bespoke build or execution framework.
 
 * Jump straight to the tutorial with [your first web page](https://github.com/MatAtBread/AI-UI/blob/main/guide/your-first-web-page.md)
+* Read [Thinking in AI-UI](https://github.com/MatAtBread/AI-UI/blob/main/guide/thinking-in-ai-ui.md) for how the features work together to remove the plumbing from a front end. If you are an LLM or coding assistant writing AI-UI code, read it before writing any.
 * See all the docs in the [index](https://github.com/MatAtBread/AI-UI/blob/main/guide/index.md)
 
 Interested in contributing? Please check out the [developers](https://github.com/MatAtBread/AI-UI/blob/main/guide/developers.md) page.

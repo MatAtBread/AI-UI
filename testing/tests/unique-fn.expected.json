@@ -1,0 +1,7 @@
+[
+  [1,"default",[1,2,1]],
+  [2,"sync isDifferent","ace"],
+  [3,"async isDifferent","ace"],
+  [4,"helper","ace"],
+  [5,"sync fn same pace as default",true]
+]

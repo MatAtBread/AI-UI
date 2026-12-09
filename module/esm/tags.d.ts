@@ -131,7 +131,7 @@ type ExTagCreator<Base extends object, Super extends (unknown | ExTagCreator<any
     super: Super;
     definition?: Overrides & InstanceUniqueID;
     readonly name: string;
-    [Symbol.hasInstance](elt: any): boolean;
+    [Symbol.hasInstance](elt: any): elt is ReadWriteAttributes<ReTypedEventHandlers<Base>>;
 } & InstanceUniqueID & Statics;
 export type TagCreator<Base extends object> = ExTagCreator<Base, never, never, {}>;
 export {};

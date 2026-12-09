@@ -756,16 +756,19 @@ function resolveSync<Z, R>(v: MaybePromised<Z>, then: (v: Z) => R, except: (x: a
 export function filterMap<U extends PartialIterable, R>(source: U,
   fn: Mapper<HelperAsyncIterable<U>, R>,
   initialValue: NoInfer<R> | Promise<NoInfer<R>> | typeof Ignore = Ignore,
-  prev: NoInfer<R> | typeof Ignore = Ignore
+  initialPrev: NoInfer<R> | typeof Ignore = Ignore
 ): AsyncExtraIterable<R> {
-  let ai: AsyncIterator<HelperAsyncIterable<U>>;
-  function done(v: IteratorResult<HelperAsyncIterator<Required<U>[typeof Symbol.asyncIterator]>, any> | undefined){
-    ai = fai = null!;
-    prev = Ignore;
-    return { done: true, value: v?.value }
-  }
   let fai: AsyncIterable<R> = {
     [Symbol.asyncIterator]() {
+      // Each iterator has its own source iterator and previous value, so (for example) two consumers of
+      // `x.map(f)`, where `x` is a multi(), each receive every value, and `prev` is that of the consumer (#56)
+      let ai: AsyncIterator<HelperAsyncIterable<U>>;
+      let prev = initialPrev;
+      function done(v: IteratorResult<HelperAsyncIterator<Required<U>[typeof Symbol.asyncIterator]>, any> | undefined){
+        ai = null!;
+        prev = Ignore;
+        return { done: true, value: v?.value }
+      }
       return {
         __proto__: fai,
 
@@ -840,14 +843,21 @@ function filter<U extends PartialIterable>(this: U, fn: (o: HelperAsyncIterable<
   return filterMap(this, async o => (await fn(o) ? o : Ignore));
 }
 
-function unique<U extends PartialIterable>(this: U, fn?: (next: HelperAsyncIterable<U>, prev: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>> {
-  return fn
-    ? filterMap(this, async (o, p) => (p === Ignore || await fn(o, p)) ? o : Ignore)
+/* `isDifferent(next, prev)` returns true if `next` should be yielded, ie. it is different from `prev` (#60).
+  The default drops values that are `===` to the previous value. */
+function unique<U extends PartialIterable>(this: U, isDifferent?: (next: HelperAsyncIterable<U>, prev: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>> {
+  return isDifferent
+    ? filterMap(this, (o, p) => {
+      if (p === Ignore) return o;
+      // Only wait if the function is async, so a synchronous test doesn't add a microtask per value
+      const d = isDifferent(o, p);
+      return isPromiseLike(d) ? d.then(d => d ? o : Ignore) : d ? o : Ignore;
+    })
     : filterMap(this, (o, p) => o === p ? Ignore : o);
 }
 
-function initially<U extends PartialIterable, I extends HelperAsyncIterable<U> = HelperAsyncIterable<U>>(this: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I> {
-  return filterMap(this, o => o, initValue);
+function initially<U extends PartialIterable, I = HelperAsyncIterable<U>>(this: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I> {
+  return filterMap<U, HelperAsyncIterable<U> | I>(this, o => o, initValue);
 }
 
 function waitFor<U extends PartialIterable>(this: U, cb: (done: (value: void | PromiseLike<void>) => void) => void): AsyncExtraIterable<HelperAsyncIterable<U>> {
@@ -860,20 +870,32 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
   const consumers = new Set<AsyncIterator<T>>();
   let current: DeferredPromise<IteratorResult<T, any>>;
   let ai: AsyncIterator<T, any, undefined> | undefined = undefined;
+  // The most recent value (not done) the source produced, and how many values it has produced. A consumer that
+  // calls next() after missing some values is given the most recent of them straight away, rather than waiting for
+  // the next one, so it always catches up with the final value of a burst (#56)
+  let latest: IteratorResult<T, any> | undefined;
+  let produced = 0;
 
-  // The source has produced a new result
+  // The source has produced a new result. When the source has finished (or failed), `current` keeps
+  // the final (resolved or rejected) promise, so consumers that call `next()` later get the same result (#55)
   function step(it?: IteratorResult<T, any>) {
-    if (it) current?.resolve(it);
-    if (it?.done) {
-      current = null!;
-    } else {
+    if (it) {
+      if (!it.done) {
+        latest = it;
+        produced += 1;
+      }
+      current?.resolve(it);
+    }
+    if (!it?.done) {
       current = deferred<IteratorResult<T>>();
       if (ai) {
+        const c = current;
         ai.next()
           .then(step)
           .catch(error => {
-            current?.reject({ done: true, value: error });
-            current = null!;
+            // Suppress the unhandled rejection warning if no consumer is waiting
+            c.catch(() => { });
+            c.reject({ done: true, value: error });
           });
         } else {
           current.resolve({ done: true, value: undefined });
@@ -884,11 +906,15 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
   function done(v: IteratorResult<HelperAsyncIterator<Required<U>[typeof Symbol.asyncIterator]>, any> | undefined) {
     const result = { done: true, value: v?.value };
     ai = mai = current = null!;
+    latest = undefined;
     return result;
   }
 
   let mai: AsyncIterable<T> = {
     [Symbol.asyncIterator]() {
+      // The number of source values this consumer has been given (or is waiting for). Undefined until its first
+      // next(), as a new consumer starts with the next value, not the latest one
+      let seen: number | undefined;
       return {
         __proto__: mai,
         next() {
@@ -897,6 +923,13 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
             step();
           }
           consumers.add(this);
+          if (seen !== undefined && seen < produced && latest) {
+            // This consumer has missed one or more values. Give it the most recent one
+            seen = produced;
+            return Promise.resolve(latest);
+          }
+          // Wait for the next value (or the final result if the source has finished)
+          seen = produced + 1;
           return current;
         },
 
@@ -937,10 +970,10 @@ function mapOf<U extends PartialIterable, R>(source: U, mapper: Mapper<HelperAsy
 function filterOf<U extends PartialIterable>(source: U, fn: (o: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>> {
   return filter.call(source, fn) as AsyncExtraIterable<HelperAsyncIterable<U>>;
 }
-function uniqueOf<U extends PartialIterable>(source: U, fn?: (next: HelperAsyncIterable<U>, prev: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>> {
-  return unique.call(source, fn) as AsyncExtraIterable<HelperAsyncIterable<U>>;
+function uniqueOf<U extends PartialIterable>(source: U, isDifferent?: (next: HelperAsyncIterable<U>, prev: HelperAsyncIterable<U>) => boolean | PromiseLike<boolean>): AsyncExtraIterable<HelperAsyncIterable<U>> {
+  return unique.call(source, isDifferent) as AsyncExtraIterable<HelperAsyncIterable<U>>;
 }
-function initiallyOf<U extends PartialIterable, I extends HelperAsyncIterable<U> = HelperAsyncIterable<U>>(source: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I> {
+function initiallyOf<U extends PartialIterable, I = HelperAsyncIterable<U>>(source: U, initValue: I): AsyncExtraIterable<HelperAsyncIterable<U> | I> {
   return initially.call(source, initValue) as AsyncExtraIterable<HelperAsyncIterable<U> | I>;
 }
 function waitForOf<U extends PartialIterable>(source: U, cb: (done: (value: void | PromiseLike<void>) => void) => void): AsyncExtraIterable<HelperAsyncIterable<U>> {

@@ -1,0 +1,10 @@
+[
+  [1,"issue example","<div title=\"t\" class=\"a\" data-id=\"7\" aria-label=\"lbl\"></div><label for=\"x\">L</label><input type=\"checkbox\" tabindex=\"2\" maxlength=\"5\" readonly=\"\">"],
+  [2,"properties",2,5,true,false],
+  [3,"property names","<div class=\"b\" tabindex=\"3\" data-id=\"8\"></div>"],
+  [4,"async class","<div class=\"later\"></div>"],
+  [5,"extended","<div class=\"card\" tabindex=\"0\" data-n=\"1\">Hi:3</div>"],
+  [6,"direct","<label for=\"y\" class=\"c\">L</label>"],
+  [7,"null attrs","<span>x</span>"],
+  [8,"svg","<circle class=\"dot\" stroke-width=\"2\"></circle>"]
+]

@@ -576,15 +576,18 @@ function resolveSync(v, then, except) {
         return except(ex);
     }
 }
-export function filterMap(source, fn, initialValue = Ignore, prev = Ignore) {
-    let ai;
-    function done(v) {
-        ai = fai = null;
-        prev = Ignore;
-        return { done: true, value: v?.value };
-    }
+export function filterMap(source, fn, initialValue = Ignore, initialPrev = Ignore) {
     let fai = {
         [Symbol.asyncIterator]() {
+            // Each iterator has its own source iterator and previous value, so (for example) two consumers of
+            // `x.map(f)`, where `x` is a multi(), each receive every value, and `prev` is that of the consumer (#56)
+            let ai;
+            let prev = initialPrev;
+            function done(v) {
+                ai = null;
+                prev = Ignore;
+                return { done: true, value: v?.value };
+            }
             return {
                 __proto__: fai,
                 next(...args) {
@@ -651,9 +654,17 @@ function map(mapper) {
 function filter(fn) {
     return filterMap(this, async (o) => (await fn(o) ? o : Ignore));
 }
-function unique(fn) {
-    return fn
-        ? filterMap(this, async (o, p) => (p === Ignore || await fn(o, p)) ? o : Ignore)
+/* `isDifferent(next, prev)` returns true if `next` should be yielded, ie. it is different from `prev` (#60).
+  The default drops values that are `===` to the previous value. */
+function unique(isDifferent) {
+    return isDifferent
+        ? filterMap(this, (o, p) => {
+            if (p === Ignore)
+                return o;
+            // Only wait if the function is async, so a synchronous test doesn't add a microtask per value
+            const d = isDifferent(o, p);
+            return isPromiseLike(d) ? d.then(d => d ? o : Ignore) : d ? o : Ignore;
+        })
         : filterMap(this, (o, p) => o === p ? Ignore : o);
 }
 function initially(initValue) {
@@ -667,21 +678,31 @@ function multi() {
     const consumers = new Set();
     let current;
     let ai = undefined;
-    // The source has produced a new result
+    // The most recent value (not done) the source produced, and how many values it has produced. A consumer that
+    // calls next() after missing some values is given the most recent of them straight away, rather than waiting for
+    // the next one, so it always catches up with the final value of a burst (#56)
+    let latest;
+    let produced = 0;
+    // The source has produced a new result. When the source has finished (or failed), `current` keeps
+    // the final (resolved or rejected) promise, so consumers that call `next()` later get the same result (#55)
     function step(it) {
-        if (it)
+        if (it) {
+            if (!it.done) {
+                latest = it;
+                produced += 1;
+            }
             current?.resolve(it);
-        if (it?.done) {
-            current = null;
         }
-        else {
+        if (!it?.done) {
             current = deferred();
             if (ai) {
+                const c = current;
                 ai.next()
                     .then(step)
                     .catch(error => {
-                    current?.reject({ done: true, value: error });
-                    current = null;
+                    // Suppress the unhandled rejection warning if no consumer is waiting
+                    c.catch(() => { });
+                    c.reject({ done: true, value: error });
                 });
             }
             else {
@@ -692,10 +713,14 @@ function multi() {
     function done(v) {
         const result = { done: true, value: v?.value };
         ai = mai = current = null;
+        latest = undefined;
         return result;
     }
     let mai = {
         [Symbol.asyncIterator]() {
+            // The number of source values this consumer has been given (or is waiting for). Undefined until its first
+            // next(), as a new consumer starts with the next value, not the latest one
+            let seen;
             return {
                 __proto__: mai,
                 next() {
@@ -704,6 +729,13 @@ function multi() {
                         step();
                     }
                     consumers.add(this);
+                    if (seen !== undefined && seen < produced && latest) {
+                        // This consumer has missed one or more values. Give it the most recent one
+                        seen = produced;
+                        return Promise.resolve(latest);
+                    }
+                    // Wait for the next value (or the final result if the source has finished)
+                    seen = produced + 1;
                     return current;
                 },
                 throw(ex) {
@@ -741,8 +773,8 @@ function mapOf(source, mapper) {
 function filterOf(source, fn) {
     return filter.call(source, fn);
 }
-function uniqueOf(source, fn) {
-    return unique.call(source, fn);
+function uniqueOf(source, isDifferent) {
+    return unique.call(source, isDifferent);
 }
 function initiallyOf(source, initValue) {
     return initially.call(source, initValue);

@@ -188,16 +188,25 @@ for await (const x of counter3.filter(num => num % 2 === 0)) {
 ```
 ## unique
 ```typescript
-function unique<U>(this: AsyncIterable<U>, fn?: (next: U, prev: U) => boolean | PromiseLike<boolean>): AsyncIterable<U>
+function unique<U>(this: AsyncIterable<U>, isDifferent?: (next: U, prev: U) => boolean | PromiseLike<boolean>): AsyncIterable<U>
 ```
 
-Filter the results of an async iterable to remove duplicate values. The optional specifed function can be used to test for equality. By default, the test is the JavaScript strict equality operator "===". To compare objects, arrays or other compound objects, you can provide your own comparison function
+Filter the results of an async iterable to remove consecutive duplicate values. By default, a value is dropped if it is strictly equal (`===`) to the previous value yielded. The first value is always yielded.
 
 ```javascript
 for await (const x of counter3.map(n => Math.floor(n / 2)).unique()) {
   console.log(x); // 0,1,2,3,4
 }
 ```
+
+To compare objects, arrays or other compound values, pass your own function. **It must return `true` if the values are *different*** (so `next` is yielded) and `false` if they are the same (so `next` is dropped). This is the opposite of an equality test:
+
+```javascript
+// Only yield when the `id` changes
+users.unique((next, prev) => next.id !== prev.id)
+```
+
+If the function returns a Promise, `unique` waits for it before deciding.
 
 
 ## initially
@@ -251,7 +260,7 @@ Passes each yielded value to the specified function and returns on when the fina
 function multi<U>(this: AsyncIterable<U>): AsyncIterable<U>
 ```
 
-Accept the source iterator, yielding a common value to all current consumers. There is no buffering or queueing - if am asynchronous consumer takes a long time to handle a value, it might miss some consumed by any other consumers, but will resume receiving values as soon as it calls next(). It is suitable for providing things like mousemove and scroll events, where a slow, asynchronous consumer does not want to process every value in turn, but simply wants to keep up to date when the value changes. If you need to buffer events, consider using a collection of `queueIterableIterator`s.
+Accept the source iterator, yielding a common value to all current consumers. There is no buffering or queueing - if an asynchronous consumer takes a long time to handle a value, it might miss some consumed by other consumers. When it next calls next(), it is given the most recent value it missed straight away (or, if it missed none, it waits for the next one), so every consumer stays as up to date as possible and always receives the final value. A consumer that starts later waits for the next value. It is suitable for providing things like mousemove and scroll events, where a slow, asynchronous consumer does not want to process every value in turn, but simply wants to keep up to date when the value changes. If you need to buffer events, consider using a collection of `queueIterableIterator`s.
 
 By default, AsyncGenerators, if given more than one consumer, will yield sequential values to each consumer*. Use `multi` if you need all consumers to receive a value.
 > (* actually, this is entirely dependent on how the async iterator is implemented. It is the default behaviour of an `async function*`, but an iterator is free to produce results in whatever manner it pleases to multiple consumers. Of couse if you call a generator function multiple times, each will return a new iterator that yields all values to it'#s sole consumer).
