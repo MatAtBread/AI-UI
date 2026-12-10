@@ -1,0 +1,6 @@
+[
+  [1,"first",{"value":1,"done":false}],
+  [2,"pending next",{"done":true,"value":null}],
+  [3,"return",{"done":true,"value":null}],
+  [4,"generator cleaned up",false]
+]

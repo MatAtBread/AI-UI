@@ -188,13 +188,13 @@ const MyDiv = VanillaDiv.extended({
 Elements created by tag creating functions (base or extended tag functions) are standard DOM elements, and inherit all their properties and methods. The following are also added:
 
 ### elt.when
-Creates an async iterator that yields event from the element, or it's children. See [when](./when.md)
+Creates an async iterator that yields events from the element, or its children. It stops when the element is removed from the document. See [when](./when.md)
 
 ### elt.ids
-Provides type-safe access to children of an element. For extended tag defintions with an `ids` member, TypeScript types will be provided for the child. See [ids](./ids.md)
+Provides type-safe access to children of an element. For extended tag definitions with an `ids` member, TypeScript types will be provided for the child. See [ids](./ids.md)
 
 ### elt.constructor
-References the tag creating function that create the element.
+References the tag creating function that created the element.
 
 ```javascript
 div().constructor === div; // True
@@ -217,7 +217,11 @@ elt.attributes = {
 ```
 This is the same operation that is executed when a tag creating function is run with the first parameter being an attribute object.
 
-Note that the standard DOM [Element attributes](https://developer.mozilla.org/en-US/docs/Web/API/Element/attributes) is a read-only NamedNodeMap and is unaffacted by this augmentation.
+"Deep partial" means a plain object (an object literal, or an array) is merged into the existing object held by the property, member by member, so `elt.attributes = { style: { color: 'red' } }` changes only `style.color`. The property gets a copy of a plain object, not the object itself. Any other object (an instance of a class, or a `Date`, `Map`, `URL`...) is assigned by reference, and so is an object assigned over `null`, `undefined` or a primitive value. The same applies to `override` and `declare` in an extended tag.
+
+In TypeScript, assigning a plain array to an iterable array property directly (`elt.items = [1, 2]`) is an error, but `elt.attributes = { items: [1, 2] }` type-checks and does the same thing. See [iterable array properties](./prototype.md#assigning-an-array-to-an-iterable-array-property-in-typescript).
+
+Note that the standard DOM [Element attributes](https://developer.mozilla.org/en-US/docs/Web/API/Element/attributes) is a read-only NamedNodeMap and is unaffected by this augmentation.
 
 ### elt[keyof (TagFunction.override | TagFunction.declare | TagFunction.BaseTagFunction)]
 Elements created by tag creating function have all methods and properties defined by that function, and all the tag creating functions it is extended from.

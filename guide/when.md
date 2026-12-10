@@ -8,7 +8,7 @@ The method signature is:
 when<T extends Element & PoElementMethods, S extends WhenParameters<Exclude<keyof T['ids'], number | symbol>>>(this: T, ...what: S): WhenReturn<S>;
 ```
 
-In it's simplest form, `when` provides a way to receive and handle DOM events dispatched by an element.
+In its simplest form, `when` provides a way to receive and handle DOM events dispatched by an element.
 
 ```typescript
 // Create an async iterable that yields change events dispatched by the specified element
@@ -17,7 +17,16 @@ elt.when('change').consume(event => console.log(event));
 // This is essentially equivalent to
 elt.addEventListener('change', event => console.log(event));
 ```
-The result of `when` is shared, like an iterable property: it can be consumed in several places, and every consumer gets every event. This is true whatever the parameters are, including several events, `'@ready'`, `'@start'`, promises and async iterables. The result also manages its own termination, for example when its element is removed from the DOM, or a consumer throws an exception. Events stop being observed when the last consumer stops.
+The result of `when` is shared, like an iterable property: it can be consumed in several places, and every consumer gets every event. This is true whatever the parameters are, including several events, `'@ready'`, `'@start'`, promises and async iterables. The result also manages its own termination. Events stop being observed when the last consumer stops, or a consumer throws an exception.
+
+The result stops when its element is removed from the document, whatever the parameters are: its consumers end (a `consume()` resolves), and each async iterable passed to it is stopped with `return()`. So a side effect outside the DOM, consumed through `this.when(...)`, stops with the element, like a value bound into the layout:
+
+```typescript
+// Mirror an iterable property to something outside the DOM, until this element is removed
+this.when(this.badge).consume(on => host.setBadge(on.valueOf()));
+```
+
+An element that is never added to the document is never removed, so `when` results on it keep going. See [side effects that stop with the element](./thinking-in-ai-ui.md#side-effects-that-stop-with-the-element), which includes an adapter for `subscribe(callback)` APIs. The global form, `when(container, ...)`, stops in the same way when `container` is removed.
 
 `elt.when` accepts a variable argument list, and the events will be merged:
 ```typescript
@@ -55,15 +64,15 @@ const SearcPanel = div.extended({
   }
 });
 ```
-The use of ids means that the actual element or DOM layout doesn't affect the logic. The fact that the '#search' is inside a nested div is irrelevent - you could change the DOM layout within the extended tag to reflect a different UI design and the logic still holds, as long there is an element that can accept clicks somewhere within the SearchPanel div.
+The use of ids means that the actual element or DOM layout doesn't affect the logic. The fact that the '#search' is inside a nested div is irrelevant - you could change the DOM layout within the extended tag to reflect a different UI design and the logic still holds, as long there is an element that can accept clicks somewhere within the SearchPanel div.
 
 ## Event-selector parameters (the `WhenParameters` type)
 
 The parameters to `when` can be any combination of:
-* Any async iterator
+* Any async iterator, including an iterable property, such as `this.when(this.count)`
 * Any DOM Element
-* Ant Promise
-* A string in the format "*eventType*:*cssSelector*". The *eventType* (and colon separtor) can be absent, in which case the default value is "change". The CSS selectors must begin with #, . or [] (being the CSS prefixes for ID, class and attribute). The CSS selectors are passed to the standard DOM function [querySelectorAll](https://developer.mozilla.org/en-US/docs/Web/API/Element/querySelectorAll). If absent, the event handler is relative to the element itself, not one of it's children.
+* Any Promise
+* A string in the format "*eventType*:*cssSelector*". The *eventType* (and colon separator) can be absent, in which case the default value is "change". The CSS selectors must begin with #, . or [] (being the CSS prefixes for ID, class and attribute). The CSS selectors are passed to the standard DOM function [querySelectorAll](https://developer.mozilla.org/en-US/docs/Web/API/Element/querySelectorAll). If absent, the event handler is relative to the element itself, not one of its children.
 * A "pseudo" event selector string, beginning with "@".
 
 ## `'@ready'` pseudo-event selector.

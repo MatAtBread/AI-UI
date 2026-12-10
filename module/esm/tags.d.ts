@@ -82,9 +82,19 @@ interface TagConstuctor {
 type CombinedThisType<D extends Overrides, Base extends ExTagCreator<any>> = TagConstuctor & ReadWriteAttributes<IterableProperties<CombinedIterableProperties<D, Base>> & CombinedNonIterableProperties<D, Base>, D['declare'] & D['override'] & CombinedIterableProperties<D, Base> & Omit<TagCreatorAttributes<Base>, keyof CombinedIterableProperties<D, Base>>>;
 type StaticReferences<Definitions extends Overrides, Base extends ExTagCreator<any>> = PickType<Definitions['declare'] & Definitions['override'] & TagCreatorAttributes<Base>, any>;
 type ExtendedTagResult<BaseCreator extends ExTagCreator<any>, SuppliedDefinitions, Definitions extends Overrides> = CheckConstructedReturn<SuppliedDefinitions, CheckPropertyClashes<BaseCreator, Definitions, ExTagCreator<IterableProperties<CombinedIterableProperties<Definitions, BaseCreator>> & CombinedNonIterableProperties<Definitions, BaseCreator>, BaseCreator, Definitions, StaticReferences<Definitions, BaseCreator>>>>;
+type DefinitionsContext = {
+    [k: string]: unknown;
+    override?: {
+        [k: string]: unknown;
+    } & {
+        [K in keyof GlobalEventHandlers]?: Exclude<GlobalEventHandlers[K], null> extends (e: infer E) => infer R ? ((e: E) => R) | null : GlobalEventHandlers[K];
+    };
+};
+type Supplied<S> = [S] extends [DefinitionsContext] ? [DefinitionsContext] extends [S] ? {} : S : S;
+type SuppliedOverrides<S> = Supplied<S> extends Overrides ? Supplied<S> : {};
 interface ExtendedTag {
-    <BaseCreator extends ExTagCreator<any>, SuppliedDefinitions, Definitions extends Overrides = SuppliedDefinitions extends Overrides ? SuppliedDefinitions : {}, TagInstance extends InstanceUniqueID = InstanceUniqueID>(this: BaseCreator, _: (inst: TagInstance) => SuppliedDefinitions & ThisType<CombinedThisType<Definitions, BaseCreator>>): ExtendedTagResult<BaseCreator, SuppliedDefinitions, Definitions>;
-    <BaseCreator extends ExTagCreator<any>, SuppliedDefinitions, Definitions extends Overrides = SuppliedDefinitions extends Overrides ? SuppliedDefinitions : {}>(this: BaseCreator, _: SuppliedDefinitions & ThisType<CombinedThisType<Definitions, BaseCreator>>): ExtendedTagResult<BaseCreator, SuppliedDefinitions, Definitions>;
+    <BaseCreator extends ExTagCreator<any>, SuppliedDefinitions extends DefinitionsContext, Definitions extends Overrides = SuppliedOverrides<SuppliedDefinitions>, TagInstance extends InstanceUniqueID = InstanceUniqueID>(this: BaseCreator, _: (inst: TagInstance) => SuppliedDefinitions & ThisType<CombinedThisType<Definitions, BaseCreator>>): ExtendedTagResult<BaseCreator, Supplied<SuppliedDefinitions>, Definitions>;
+    <BaseCreator extends ExTagCreator<any>, SuppliedDefinitions extends DefinitionsContext, Definitions extends Overrides = SuppliedOverrides<SuppliedDefinitions>>(this: BaseCreator, _: SuppliedDefinitions & ThisType<CombinedThisType<Definitions, BaseCreator>>): ExtendedTagResult<BaseCreator, Supplied<SuppliedDefinitions>, Definitions>;
 }
 type CheckIsIterablePropertyValue<T, Prefix extends string = ''> = {
     [K in keyof T]: Exclude<T[K], undefined> extends IterablePropertyPrimitive ? never : Exclude<T[K], undefined> extends Function ? {

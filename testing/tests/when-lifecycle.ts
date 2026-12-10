@@ -76,7 +76,7 @@ const show = (r: any) => r?.timeout ? 'timeout' : r?.done ? 'done' : (r?.value?.
   x.remove();
 }
 
-// Removing the container terminates its consumers when the next event of that type occurs
+// Removing the container ends its consumers straight away, without waiting for another event (#74)
 {
   const r = div({ id: 'r' }, span({ id: 'z' }));
   document.body.append(r);

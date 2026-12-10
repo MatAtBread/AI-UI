@@ -1,7 +1,8 @@
 import type { IterableBacklog } from './iterators.js';
 import { WhenParameters, WhenReturn } from './when.js';
 import type { ChildTags, TagCreator, TagCreatorFunction } from './tags.js';
-export { when, Ready } from './when.js';
+export { Ready } from './when.js';
+export declare function when<S extends WhenParameters>(container: Element, ...sources: S): WhenReturn<S>;
 export type { ChildTags, Instance, TagCreator, TagCreatorFunction } from './tags.js';
 export * as Iterators from './iterators.js';
 export declare const UniqueID: unique symbol;

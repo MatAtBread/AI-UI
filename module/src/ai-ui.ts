@@ -1,7 +1,7 @@
 import { isPromiseLike } from './deferred.js';
 import { Ignore, asyncIterator, defineIterableProperty, isAsyncIter } from './iterators.js';
 import type { IterableBacklog } from './iterators.js';
-import { WhenParameters, WhenReturn, when } from './when.js';
+import { WhenParameters, WhenReturn, whenUntilRemoved } from './when.js';
 import { DEBUG, console, timeOutWarn } from './debug.js';
 import { type Feed, asFeed, currentFeed, endFeed, isFeeding, startFeed, stopFeed } from './feeds.js';
 import { isNode, isElement, isHTMLElement } from './dom.js';
@@ -9,7 +9,13 @@ import type { ChildTags, Constructed, Instance, Overrides, TagCreationOptions, T
 import { callStackSymbol } from './tags.js';
 
 /* Export useful stuff for users of the bundled code */
-export { when, Ready } from './when.js';
+export { Ready } from './when.js';
+
+/* when(container, ...sources): the result stops when the container is removed from the document, as `elt.when(...)`
+  does. The container can be any element, including one AI-UI didn't create (#74) */
+export function when<S extends WhenParameters>(container: Element, ...sources: S): WhenReturn<S> {
+  return whenUntilRemoved(sharedMutationTracker(container.ownerDocument), container, ...sources);
+}
 export type { ChildTags, Instance, TagCreator, TagCreatorFunction } from './tags.js'
 export * as Iterators from './iterators.js';
 
@@ -285,7 +291,8 @@ export const tag = <TagLoader>function <Tags extends string,
         configurable: true,
         enumerable: false,
         value: function (...what: WhenParameters) {
-          return when(this, ...what)
+          // The result stops when this element is removed from the document (#74)
+          return whenUntilRemoved(removedNodes, this, ...what)
         }
       },
       attributes: {
@@ -608,6 +615,20 @@ export const tag = <TagLoader>function <Tags extends string,
 
   /** Just deep copy an object */
   const plainObjectPrototype = Object.getPrototypeOf({});
+  /* A plain object (from an object literal, JSON or Object.create(null)), or an array, can be merged into an
+    existing object by field (a "deep partial"), or copied. Any other object (an instance of a class, a Date, a URL,
+    a Map...) can't, and is assigned by reference. Object.prototype is the only standard object whose prototype is
+    null, so this is also true of plain objects from another realm (#69) */
+  function isMergeable(value: object): boolean {
+    if (Array.isArray(value)) return true;
+    const proto = Object.getPrototypeOf(value);
+    return !proto || !Object.getPrototypeOf(proto);
+  }
+  /* An existing value that a plain object can be merged into: anything else (null, undefined, a primitive or a
+    function) is replaced by the value assigned to it (#69) */
+  function canMergeInto(dest: unknown): dest is object {
+    return dest !== null && typeof dest === 'object';
+  }
   /** Routine to *define* properties on a dest object from a src object **/
   function deepDefine(d: Record<string | symbol | number, any>, s: any, declaration?: true): void {
     if (s === null || s === undefined || typeof s !== 'object' || s === d)
@@ -649,6 +670,13 @@ export const tag = <TagLoader>function <Tags extends string,
                   d[k] = value;
                 } else {
                   if (d[k] !== value) {
+                    if (!isMergeable(value)) {
+                      // A class instance (or other non-plain object) is defined by reference (#69)
+                      d[k] = value;
+                    } else if (!canMergeInto(d[k])) {
+                      // There's nothing to merge into (eg: it was declared as null), so define a copy (#69)
+                      deepDefine(d[k] = Array.isArray(value) ? [] : {}, value);
+                    } else
                     // Note - if we're copying to an array of different length
                     // we're decoupling common object references, so we need a clean object to
                     // assign into
@@ -839,11 +867,9 @@ export const tag = <TagLoader>function <Tags extends string,
               property in the prototype chain and assuming anything below "PO" must be
               a primitive
               */
-                const destDesc = Object.getOwnPropertyDescriptor(d, k);
-                if (k === 'style' || !destDesc?.set)
-                  assign(d[k], value);
-                else
-                  set(k, value);
+                // assignObject merges a plain object into the existing value of d[k] (including `style`), unless
+                // d[k] has a setter, and assigns anything else (such as a class instance) by reference (#69)
+                assignObject(value, k);
               } else {
                 // Src is not an object (or is null) - just assign it, unless it's undefined
                 if (value !== undefined)
@@ -884,12 +910,13 @@ export const tag = <TagLoader>function <Tags extends string,
             // Note - if we're copying to ourself (or an array of different length),
             // we're decoupling common object references, so we need a clean object to
             // assign into
-            if (!(k in d) || d[k] === value || (Array.isArray(d[k]) && d[k].length !== value.length)) {
-              if (value.constructor === Object || value.constructor === Array) {
-                const copy = new (value.constructor);
+            if (!(k in d) || d[k] === value || !canMergeInto(d[k]) || !isMergeable(value) || (Array.isArray(d[k]) && d[k].length !== value.length)) {
+              // A plain object or array is copied. A class instance (or other non-plain object) is assigned by
+              // reference, as is any object assigned over something that isn't an object (eg: null) (#69)
+              if (isMergeable(value)) {
+                const copy = Array.isArray(value) ? [] : {};
                 assign(copy, value);
                 set(k, copy);
-                //assign(d[k], value);
               } else {
                 // This is some sort of constructed object, which we can't clone, so we have to copy by reference
                 set(k, value);

@@ -1,0 +1,19 @@
+[
+  [1,"declared undefined","same reference"],
+  [2,"declared null","same reference"],
+  [3,"declared object","same reference"],
+  [4,"declared null, method works","hi"],
+  [5,"DOM string property","\\[object Object\\]"],
+  [6,"DOM string property, plain object","\\[object Object\\]"],
+  [7,"URL to href","https://example\\.com/x"],
+  [8,"Date","true"],
+  [9,"plain merge","\\{\"a\":1,\"b\":\\{\"c\":9,\"d\":3\\}\\}"],
+  [10,"style merge","red"],
+  [11,"plain over null","\\{\"n\":1\\}"],
+  [12,"plain over null is a copy","true"],
+  [13,"attributes over null","same reference"],
+  [14,"attributes replace instance","true"],
+  [15,"streamed instance","same reference"],
+  [16,"override null with instance","same reference"],
+  [17,"override object with Date","true"]
+]

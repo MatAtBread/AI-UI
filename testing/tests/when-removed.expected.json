@@ -1,0 +1,12 @@
+[
+  [1,"before removal","shown",2,"badges",[0,1,2],"subscribers",1,"done",[]],
+  [2,"after removal","subscribers",0,"done",["@ready","click","in","out","promise"]],
+  [3,"after removal, no more","shown",2,"badges",[0,1,2]],
+  [4,"other consumer of the property",[0,5]],
+  [5,"never mounted","shown",1,"done",[]],
+  [6,"already removed",0,"subscribers",1],
+  [7,"consumer stopped"],
+  [8,"global when","subscribed",1,"ended",true,"unsubscribed",true],
+  [9,"element source, container removed","ended",true],
+  [10,"element source, observed element removed","ended",true]
+]
