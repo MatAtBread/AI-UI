@@ -98,19 +98,27 @@ export interface TagFunctionOptions<OtherMembers extends Record<string | symbol,
   commonProperties?: (OtherMembers & ThisType<Element & PoElementMethods & OtherMembers>) | undefined
   document?: Document
   ErrorTag?: TagCreatorFunction<Element & { error: any }>
-  /** How values assigned to `iterable` properties are held until a consumer reads them. See guide/prototype.md */
+  /** How values assigned to `iterable` properties are held until a consumer reads them. Default: 'latest'. See guide/prototype.md */
   iterableBacklog?: IterableBacklog
-  /** Share one DOM removal tracker (and MutationObserver) with every other tag() call for the same document that also sets this option. See guide/api-reference.md */
+  /** Share one DOM removal tracker (and MutationObserver) with every other tag() call for the same document that also sets this option. Default: true. See guide/api-reference.md */
   sharedRemovalTracking?: boolean
-  /** When DEBUG is off, terminate the source of dynamic content removed from the DOM with a single shared Error, rather than creating one each time. See guide/api-reference.md */
+  /** When DEBUG is off, terminate the source of dynamic content removed from the DOM with a single shared Error, rather than creating one each time. Default: true. See guide/api-reference.md */
   sharedRemovalError?: boolean
-  /** Report errors that end dynamic content (children and attributes) with console.error, even when DEBUG is off. See guide/api-reference.md */
+  /** Report errors that end dynamic content (children and attributes) with console.error, even when DEBUG is off. Default: false. See guide/api-reference.md */
   logDynamicErrors?: boolean
-  /** Assigning a value, promise or stream to an attribute or iterable property stops any stream (or promise) assigned to it earlier, so the most recent assignment wins. See guide/api-reference.md */
+  /** Assigning a value, promise or stream to an attribute or iterable property stops any stream (or promise) assigned to it earlier, so the most recent assignment wins. Default: true. See guide/api-reference.md */
   latestAssignmentWins?: boolean
   /** @deprecated - legacy support */
   enableOnRemovedFromDOM?: boolean
 }
+
+/* The values used for options not specified when tag() is called. A specified value always overrides these. See guide/api-reference.md */
+const defaultTagFunctionOptions = Object.freeze({
+  iterableBacklog: 'latest',
+  sharedRemovalTracking: true,
+  sharedRemovalError: true,
+  latestAssignmentWins: true
+} as const satisfies Partial<TagFunctionOptions>);
 
 /* Members applied to EVERY tag created, even base tags */
 interface PoElementMethods {
@@ -224,11 +232,19 @@ export const tag = <TagLoader>function <Tags extends string,
     tag(namespace | null, tags[])                   [string | null, string[]]
     tag(namespace | null, tags[], commonProperties) [string | null, string[], object]
   */
-  const [nameSpace, tags, options] = (typeof _1 === 'string') || _1 === null
+  const [nameSpace, tags, specifiedOptions] = (typeof _1 === 'string') || _1 === null
     ? [_1, _2 as Tags[], _3 as TagFunctionOptions<Q> | undefined]
     : Array.isArray(_1)
       ? [null, _1 as Tags[], _2 as TagFunctionOptions<Q> | undefined]
       : [null, standandTags, _1 as TagFunctionOptions<Q> | undefined];
+
+  /* Apply the defaults for any option that isn't specified (or is specified as undefined) */
+  const options: TagFunctionOptions<Q> = { ...specifiedOptions };
+  for (const k in defaultTagFunctionOptions) {
+    const key = k as keyof typeof defaultTagFunctionOptions;
+    if (options[key] === undefined)
+      (options as any)[key] = defaultTagFunctionOptions[key];
+  }
 
   const commonProperties = options?.commonProperties;
   const latestAssignmentWins = Boolean(options?.latestAssignmentWins);
@@ -1166,7 +1182,7 @@ interface DynamicRegion {
 /* The dynamic child whose nodes are being built, if any */
 let enclosingRegion: DynamicRegion | undefined;
 
-/* Passed to the source of dynamic content when it is removed from the DOM, if TagFunctionOptions.sharedRemovalError is set */
+/* Passed to the source of dynamic content when it is removed from the DOM, if TagFunctionOptions.sharedRemovalError is true (the default) */
 const sharedRemovalError = Object.freeze(new Error("Element(s) have been removed from the document"));
 
 /* DOM node removal logic */
@@ -1177,7 +1193,7 @@ type PickByType<T, Value> = {
   [P in keyof T as T[P] extends Value | undefined ? P : never]: T[P]
 }
 
-/* One tracker per document, shared by the tag() calls that set TagFunctionOptions.sharedRemovalTracking */
+/* One tracker per document, shared by the tag() calls with TagFunctionOptions.sharedRemovalTracking true (the default) */
 const sharedMutationTrackers = new WeakMap<Node, ReturnType<typeof mutationTracker>>();
 function sharedMutationTracker(root: Node) {
   let tracker = sharedMutationTrackers.get(root);

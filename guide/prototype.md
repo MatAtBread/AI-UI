@@ -158,29 +158,29 @@ When a value is assigned to an iterable property and no consumer is waiting for 
 
 | `iterableBacklog` | Values held while no consumer is waiting | A consumer that starts later receives |
 |---|---|---|
-| `'distinct'` (default) | Every assigned value that isn't already held | Each held value in turn, oldest first, then later assignments |
-| `'latest'` | Only the most recently assigned value | The current value, then later assignments |
+| `'latest'` (default) | Only the most recently assigned value | The current value, then later assignments |
+| `'distinct'` (the default before 0.20.2) | Every assigned value that isn't already held | Each held value in turn, oldest first, then later assignments |
 
 ```javascript
-const { div } = tag({ iterableBacklog: 'latest' });
+const { div } = tag();   // iterableBacklog is 'latest' by default
 const Counter = div.extended({ iterable: { count: 0 } });
 const c = Counter();
 for (let i = 1; i <= 1000; i++) c.count = i;   // Nothing is consuming c.count yet
-c.count.consume!(n => console.log(n));         // Logs 1000. With the default ('distinct') it would log 0, 1, 2 ... 1000
+c.count.consume!(n => console.log(n));         // Logs 1000. With tag({ iterableBacklog: 'distinct' }) it would log 0, 1, 2 ... 1000
 ```
 
-The default keeps every distinct value, so an iterable property that is assigned frequently but never consumed holds every value it is assigned. Use `'latest'` if consumers only need the current state rather than every change. The value is the same in either case - this only affects what a consumer that starts late is sent.
+`'distinct'` keeps every distinct value, so an iterable property that is assigned frequently but never consumed holds every value it is assigned. Use it only if a consumer that starts late needs every change rather than the current state. The value is the same in either case - this only affects what a consumer that starts late is sent.
 
 `'latest'` doesn't change what happens while consumers are attached. If several values are assigned while a consumer is busy (for example, awaiting something between values, or a few microtasks behind because of `unique()` or an `async` mapper), that consumer skips the intermediate values: when it next asks for a value, it receives the most recent one assigned. So every consumer always receives the final value of a burst of assignments.
 
-If you create iterable properties directly with `Iterators.defineIterableProperty(obj, name, value, backlog)`, the optional fourth parameter takes the same values, as does the optional second parameter of `Iterators.debounceQueueIteratableIterator(stop, backlog)`. The type of these values is exported as `IterableBacklog`.
+If you create iterable properties directly with `Iterators.defineIterableProperty(obj, name, value, backlog)`, the optional fourth parameter takes the same values (but defaults to `'distinct'`), as does the optional second parameter of `Iterators.debounceQueueIteratableIterator(stop, backlog)`. The type of these values is exported as `IterableBacklog`.
 
 ### Assigning to an iterable property that a stream is assigning
-An iterable property can be assigned a stream (an async iterable), either directly (`this.prop = stream`) or as an attribute (`this.attributes = { prop: stream }`, which also stops the stream when the element is removed). If something else is then assigned to the property, by default:
+An iterable property can be assigned a stream (an async iterable), either directly (`this.prop = stream`) or as an attribute (`this.attributes = { prop: stream }`, which also stops the stream when the element is removed). By default, the most recent assignment always wins: assigning anything to the property stops a stream assigned to it earlier. This is set by the [`latestAssignmentWins`](./api-reference.md#tag-options-latestassignmentwins) option when calling `tag()`. With `tag({ latestAssignmentWins: false })` (the only behaviour before 0.20.2), if something else is assigned to the property:
 * a stream assigned directly is stopped by another stream assigned directly, but not by a plain value: it overwrites the value with its next one.
 * a stream assigned as an attribute isn't stopped by anything assigned later: it carries on setting the property, alongside any other stream assigned to it.
 
-To make the most recent assignment always win, set the [`latestAssignmentWins`](./api-reference.md#tag-options-latestassignmentwins) option when calling `tag()`. If you create iterable properties directly with `Iterators.defineIterableProperty`, its optional fifth parameter does the same for that property.
+If you create iterable properties directly with `Iterators.defineIterableProperty`, its optional fifth parameter sets the same behaviour for that property (but defaults to `false`).
 
 ### Caveats
 Iterable properties are implemented by wrapping primitives in their respective "boxed" objects - the same as you'd get from `new Number(123)` or `new Boolean(true)`. This means that while you can do simple things like: `console.log(elt.numIter + 3, elt.numIter > 10); elt.numIter += 10;`, you need to be cautious with falsy/truthy expressions and equality tests **which are not coerced by JavaScript**.

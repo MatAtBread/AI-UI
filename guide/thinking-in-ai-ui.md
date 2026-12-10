@@ -608,7 +608,7 @@ Compared with the version at the top of the page:
 
 **Errors replace content.** If an async iterable used as a child throws, AI-UI replaces its content with the [`ErrorTag`](./api-reference.md) (a comment by default), and stops updating it. Catch errors in the generator and yield something the user can read, as `answerStates` does above. The error is only logged if `globalThis.DEBUG` is set before AI-UI is imported, or if `tag()` is called with [`logDynamicErrors: true`](./api-reference.md#tag-options-logdynamicerrors).
 
-**A second stream assigned to a property doesn't stop the first.** After `this.attributes = { status: a }`, assigning `this.attributes = { status: b }` leaves both `a` and `b` setting `status`, and a plain value assigned later is overwritten by the stream's next value. Call `tag()` with [`latestAssignmentWins: true`](./api-reference.md#tag-options-latestassignmentwins) to make the most recent assignment stop the earlier stream.
+**The most recent assignment to a property wins.** After `this.attributes = { status: a }`, assigning `this.attributes = { status: b }` (or a plain value) stops `a`. This is the default [`latestAssignmentWins`](./api-reference.md#tag-options-latestassignmentwins) option. If `tag()` is called with `latestAssignmentWins: false`, a second stream doesn't stop the first: both `a` and `b` set `status`, and a plain value assigned later is overwritten by the stream's next value.
 
 **Declare `constructed()` last** in an `extended({...})` definition, so TypeScript has the types of the other members when it checks `this` inside it.
 

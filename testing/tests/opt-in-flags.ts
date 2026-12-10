@@ -45,12 +45,15 @@ try {
     tag({ sharedRemovalTracking: true });
     tag({ sharedRemovalTracking: true });
     const { div } = tag({ sharedRemovalTracking: true });
-    tag();
-    tag();
+    tag({ sharedRemovalTracking: false });
+    tag({ sharedRemovalTracking: false });
     console.log('observers for 3 shared and 2 unshared tag() calls:', observers);
+    tag();
+    tag({ sharedRemovalTracking: undefined });
+    console.log('observers after 2 more tag() calls that leave it unspecified (shared by default):', observers);
 
     // Dynamic content created by shared and unshared tag functions still terminates its source when removed
-    for (const [label, tagDiv] of [['shared', div], ['unshared', tag().div]] as const) {
+    for (const [label, tagDiv] of [['shared', div], ['unshared', tag({ sharedRemovalTracking: false }).div]] as const) {
       let returned = false;
       const source = {
         [Symbol.asyncIterator]() { return this },
@@ -88,4 +91,23 @@ for (const sharedRemovalError of [false, true]) {
   console.log('sharedRemovalError', sharedRemovalError,
     reasons.length, reasons.every(r => r instanceof Error), reasons[0] === reasons[1],
     (reasons[0] as Error)?.message.replace(/\n/g, '\\n'));
+}
+
+// When not specified, tag() shares the removal Error (and a specified value overrides the default)
+for (const [label, opts] of [['unspecified', {}], ['undefined', { sharedRemovalError: undefined }], ['false', { sharedRemovalError: false }]] as const) {
+  const { div } = tag(opts);
+  const reasons: unknown[] = [];
+  const source = () => ({
+    [Symbol.asyncIterator]() { return this },
+    next() { return new Promise<IteratorResult<string>>(() => { }) },
+    return(v?: unknown) { reasons.push(v); return Promise.resolve({ done: true as const, value: undefined }) }
+  });
+  for (let i = 0; i < 2; i++) {
+    const d = div(source());
+    document.body.append(d);
+    await sleep(0.01);
+    d.remove();
+    await sleep(0.02);
+  }
+  console.log('sharedRemovalError', label, 'shared', reasons.length === 2 && reasons[0] === reasons[1]);
 }

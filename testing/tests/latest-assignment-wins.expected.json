@@ -34,5 +34,8 @@
   [33,"assigned in constructed\\(\\)","C2"],
   [34,"removing both"],
   [35,"  returned","first"],
-  [36,"  returned","second"]
+  [36,"  returned","second"],
+  [37,"  returned","first"],
+  [38,"unspecified: removing"],
+  [39,"  returned","second"]
 ]

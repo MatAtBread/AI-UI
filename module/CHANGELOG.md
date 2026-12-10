@@ -2,10 +2,27 @@
 
 ## 0.20.2
 
-Two new `tag()` options, both off by default, so existing code is unaffected unless it sets them:
+**Runtime behaviour change**: new defaults for the `tag()` options. An option that isn't specified (or is `undefined`) now takes these defaults. A value you specify always overrides the default. See [api-reference.md](../guide/api-reference.md#tag-options-defaults).
 
-- `latestAssignmentWins`: assigning a value, promise or stream to an attribute or iterable property stops any stream assigned to it earlier, so the most recent assignment wins. By default, a stream assigned with `attributes` carries on alongside a stream assigned later, and overwrites a value assigned later with its next value. See [api-reference.md](../guide/api-reference.md#tag-options-latestassignmentwins) (#64).
-- `logDynamicErrors`: an error that ends dynamic content (a child or an attribute) is always reported with `console.error`, with the element affected. By default, errors are only logged when `globalThis.DEBUG` is set (#66).
+| Option | New default | Old default |
+|---|---|---|
+| `iterableBacklog` | `'latest'` | `'distinct'` |
+| `sharedRemovalTracking` | `true` | `false` |
+| `sharedRemovalError` | `true` | `false` |
+| `latestAssignmentWins` (new, below) | `true` | - |
+
+What this changes, if your code calls `tag()` without these options:
+- An iterable property assigned several times before anything consumes it holds only the latest value, so a consumer that starts late receives the current value rather than every value assigned. Consumers that are already attached are unaffected.
+- All the `tag()` calls for a document share one `MutationObserver` to detect removed nodes, rather than one each.
+- The async iterator of dynamic content removed from the document is stopped (with `return()`) with one shared, frozen `Error`, unless `globalThis.DEBUG` is set. Before, a new `Error` listing the removed nodes was created each time.
+- The most recent assignment to an attribute or iterable property wins: it stops any stream assigned to it earlier (see `latestAssignmentWins` below).
+
+To keep the behaviour of 0.20.1, call `tag({ iterableBacklog: 'distinct', sharedRemovalTracking: false, sharedRemovalError: false, latestAssignmentWins: false })`. `Iterators.defineIterableProperty()` is unchanged: its `backlog` and `latestAssignmentWins` parameters still default to `'distinct'` and `false`.
+
+Two new `tag()` options:
+
+- `latestAssignmentWins` (default `true`): assigning a value, promise or stream to an attribute or iterable property stops any stream assigned to it earlier, so the most recent assignment wins. With `false`, a stream assigned with `attributes` carries on alongside a stream assigned later, and overwrites a value assigned later with its next value. See [api-reference.md](../guide/api-reference.md#tag-options-latestassignmentwins) (#64).
+- `logDynamicErrors` (default `false`): an error that ends dynamic content (a child or an attribute) is always reported with `console.error`, with the element affected. Otherwise, errors are only logged when `globalThis.DEBUG` is set (#66).
 
 The guides now state when `.multi()` is needed. AI-UI's async iterables behave like standard async generators: a generator, or a `merge()`, `combine()` or helper result, is a single iteration, which several consumers share. If you store a chain in a variable or property so it can be consumed in more than one place, end the chain with `.multi()`. That's the only place it's needed. See [thinking-in-ai-ui.md](../guide/thinking-in-ai-ui.md#10-remember-that-iterators-are-lazy-and-use-consume-sparingly) and [iterators.md](../guide/iterators.md#multi). The 0.20.0 notes now include the change this explains, as "Runtime behaviour change" 4 (#67).
 

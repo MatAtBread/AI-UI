@@ -85,7 +85,7 @@ for (const latestAssignmentWins of [false, true]) {
 // Without the option, both streams assigned to the same attribute are stopped when the element is removed. Before, only
 // the second one was, and the first one was left waiting forever
 {
-  const { div } = tag();
+  const { div } = tag({ latestAssignmentWins: false });
   const e = div();
   document.body.append(e);
   e.attributes = { title: ticks('first', 100) };
@@ -93,6 +93,21 @@ for (const latestAssignmentWins of [false, true]) {
   await sleep(0.05);
   console.log('removing both');
   logReturns = true;
+  e.remove();
+  await sleep(0.05);
+  logReturns = false;
+}
+
+// When not specified, tag() uses latestAssignmentWins: a later assignment stops the earlier stream
+{
+  const { div } = tag();
+  const e = div();
+  document.body.append(e);
+  logReturns = true;
+  e.attributes = { title: ticks('first', 100) };
+  e.attributes = { title: ticks('second', 100) };
+  await sleep(0.05);
+  console.log('unspecified: removing');
   e.remove();
   await sleep(0.05);
   logReturns = false;

@@ -80,6 +80,13 @@ const logNode = DEBUG
         ? 'outerHTML' in n ? n.outerHTML : `${n.textContent} ${n.nodeName}`
         : String(n))
     : (n) => undefined;
+/* The values used for options not specified when tag() is called. A specified value always overrides these. See guide/api-reference.md */
+const defaultTagFunctionOptions = Object.freeze({
+    iterableBacklog: 'latest',
+    sharedRemovalTracking: true,
+    sharedRemovalError: true,
+    latestAssignmentWins: true
+});
 let idCount = (Math.floor(Math.random() * 1e9 + 1e9)) | 0;
 const standandTags = [
     "a", "abbr", "address", "area", "article", "aside", "audio", "b", "base", "bdi", "bdo", "blockquote", "body", "br", "button",
@@ -124,11 +131,18 @@ export const tag = function (_1, _2, _3) {
       tag(namespace | null, tags[])                   [string | null, string[]]
       tag(namespace | null, tags[], commonProperties) [string | null, string[], object]
     */
-    const [nameSpace, tags, options] = (typeof _1 === 'string') || _1 === null
+    const [nameSpace, tags, specifiedOptions] = (typeof _1 === 'string') || _1 === null
         ? [_1, _2, _3]
         : Array.isArray(_1)
             ? [null, _1, _2]
             : [null, standandTags, _1];
+    /* Apply the defaults for any option that isn't specified (or is specified as undefined) */
+    const options = { ...specifiedOptions };
+    for (const k in defaultTagFunctionOptions) {
+        const key = k;
+        if (options[key] === undefined)
+            options[key] = defaultTagFunctionOptions[key];
+    }
     const commonProperties = options?.commonProperties;
     const latestAssignmentWins = Boolean(options?.latestAssignmentWins);
     const thisDoc = options?.document ?? globalThis.document;
@@ -1025,9 +1039,9 @@ export const tag = function (_1, _2, _3) {
 };
 /* The dynamic child whose nodes are being built, if any */
 let enclosingRegion;
-/* Passed to the source of dynamic content when it is removed from the DOM, if TagFunctionOptions.sharedRemovalError is set */
+/* Passed to the source of dynamic content when it is removed from the DOM, if TagFunctionOptions.sharedRemovalError is true (the default) */
 const sharedRemovalError = Object.freeze(new Error("Element(s) have been removed from the document"));
-/* One tracker per document, shared by the tag() calls that set TagFunctionOptions.sharedRemovalTracking */
+/* One tracker per document, shared by the tag() calls with TagFunctionOptions.sharedRemovalTracking true (the default) */
 const sharedMutationTrackers = new WeakMap();
 function sharedMutationTracker(root) {
     let tracker = sharedMutationTrackers.get(root);
