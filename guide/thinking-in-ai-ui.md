@@ -596,7 +596,9 @@ Compared with the version at the top of the page:
 
 **Hoist a `.then(...)` before passing it as a child, if TypeScript complains.** `div({ id: 'x' }, promise.then(xs => xs.map(Row)))` can fail to type-check, because TypeScript infers the callback's return type from `div`'s parameter types. `const rows = promise.then(xs => xs.map(Row)); div({ id: 'x' }, rows)` type-checks.
 
-**Errors replace content.** If an async iterable used as a child throws, AI-UI replaces its content with the [`ErrorTag`](./api-reference.md) (a comment by default), and stops updating it. Catch errors in the generator and yield something the user can read, as `answerStates` does above.
+**Errors replace content.** If an async iterable used as a child throws, AI-UI replaces its content with the [`ErrorTag`](./api-reference.md) (a comment by default), and stops updating it. Catch errors in the generator and yield something the user can read, as `answerStates` does above. The error is only logged if `globalThis.DEBUG` is set before AI-UI is imported, or if `tag()` is called with [`logDynamicErrors: true`](./api-reference.md#tag-options-logdynamicerrors).
+
+**A second stream assigned to a property doesn't stop the first.** After `this.attributes = { status: a }`, assigning `this.attributes = { status: b }` leaves both `a` and `b` setting `status`, and a plain value assigned later is overwritten by the stream's next value. Call `tag()` with [`latestAssignmentWins: true`](./api-reference.md#tag-options-latestassignmentwins) to make the most recent assignment stop the earlier stream.
 
 **Declare `constructed()` last** in an `extended({...})` definition, so TypeScript has the types of the other members when it checks `this` inside it.
 

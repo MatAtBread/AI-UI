@@ -175,6 +175,13 @@ The default keeps every distinct value, so an iterable property that is assigned
 
 If you create iterable properties directly with `Iterators.defineIterableProperty(obj, name, value, backlog)`, the optional fourth parameter takes the same values, as does the optional second parameter of `Iterators.debounceQueueIteratableIterator(stop, backlog)`. The type of these values is exported as `IterableBacklog`.
 
+### Assigning to an iterable property that a stream is assigning
+An iterable property can be assigned a stream (an async iterable), either directly (`this.prop = stream`) or as an attribute (`this.attributes = { prop: stream }`, which also stops the stream when the element is removed). If something else is then assigned to the property, by default:
+* a stream assigned directly is stopped by another stream assigned directly, but not by a plain value: it overwrites the value with its next one.
+* a stream assigned as an attribute isn't stopped by anything assigned later: it carries on setting the property, alongside any other stream assigned to it.
+
+To make the most recent assignment always win, set the [`latestAssignmentWins`](./api-reference.md#tag-options-latestassignmentwins) option when calling `tag()`. If you create iterable properties directly with `Iterators.defineIterableProperty`, its optional fifth parameter does the same for that property.
+
 ### Caveats
 Iterable properties are implemented by wrapping primitives in their respective "boxed" objects - the same as you'd get from `new Number(123)` or `new Boolean(true)`. This means that while you can do simple things like: `console.log(elt.numIter + 3, elt.numIter > 10); elt.numIter += 10;`, you need to be cautious with falsy/truthy expressions and equality tests **which are not coerced by JavaScript**.
 

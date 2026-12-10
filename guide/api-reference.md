@@ -27,7 +27,6 @@ Sets how values assigned to `iterable` properties are held while no consumer is 
 tag({ sharedRemovalTracking?: boolean })
 ```
 AI-UI tracks when the nodes it creates are removed from the document, so it can stop the async iterators that update them. By default, each call to `tag()` creates its own tracker, with a `MutationObserver` on the whole document that examines every removed node. If several modules each call `tag()`, every removal is examined once per call. When `sharedRemovalTracking` is `true`, all the calls to `tag()` for the same document that set it share one tracker. This only changes behaviour for nodes that are used by tag functions from more than one of these `tag()` calls:
-* If tag functions from different `tag()` calls attach the same kind of dynamic content to the same node, only the most recent is stopped when that node is removed.
 * A node that one `tag()` call has seen removed is treated as removed by the others.
 * The order in which the stopped iterators are notified can differ.
 
@@ -36,6 +35,37 @@ AI-UI tracks when the nodes it creates are removed from the document, so it can 
 tag({ sharedRemovalError?: boolean })
 ```
 When dynamic content is removed from the document, AI-UI stops the async iterator that generated it by calling its `return()` with an `Error`. By default, a new `Error` is created each time, which captures a stack trace. When `sharedRemovalError` is `true` (and debugging is not enabled with `globalThis.DEBUG`), the same frozen `Error`, with the message "Element(s) have been removed from the document", is passed every time. This is only visible to an async iterator that implements `return()` itself and examines its argument.
+
+### tag options: latestAssignmentWins
+```typescript
+tag({ latestAssignmentWins?: boolean })
+```
+Sets what happens when something is assigned to an attribute or iterable property that a stream (an async iterable) or a promise is already assigning values to. By default, the earlier stream keeps running:
+
+| Earlier assignment | Later assignment | Default | `latestAssignmentWins: true` |
+|---|---|---|---|
+| `el.attributes = { p: A }` | `el.attributes = { p: B }` | A and B both set `p`, in turn, until both end | A is stopped |
+| `el.attributes = { p: A }` | `el.attributes = { p: 'X' }` | A overwrites `'X'` with its next value | A is stopped |
+| `el.p = A` (iterable property) | `el.p = B` | A is stopped | A is stopped |
+| `el.p = A` or `el.attributes = { p: A }` (iterable property) | `el.p = 'X'` | A overwrites `'X'` with its next value | A is stopped |
+
+When `latestAssignmentWins` is `true`, the most recent assignment always wins: assigning a value, a promise or a stream to an attribute or iterable property stops any stream assigned to it earlier (by calling its `return()`), and a promise assigned earlier is ignored when it resolves. Assigning the same stream again leaves it running. Values assigned by a stream itself, and the initial values of iterable properties, don't stop anything.
+
+This makes "show whichever stream is current" a single assignment, for example a status that follows the most recent of several streaming answers:
+```javascript
+const { div } = tag({ latestAssignmentWins: true });
+...
+  this.attributes = { status: answer.state.map!(s => s.status) };   // Stops the previous answer's status stream
+```
+It applies to the elements created by the tag functions returned by this call to `tag()`, and the extended tags derived from them. Assigning directly to a property that isn't an iterable property (for example, `el.title = 'X'`) can't be detected, so doesn't stop a stream assigning `title`; use `el.attributes = { title: 'X' }`.
+
+Whatever this option is set to, every stream assigned to an attribute is stopped when the element is removed from the document.
+
+### tag options: logDynamicErrors
+```typescript
+tag({ logDynamicErrors?: boolean })
+```
+When an async iterable (or promise) used as a child or attribute throws (or rejects), AI-UI stops updating it, and shows the error with the `ErrorTag` option (a comment by default), in place of a child's content or appended to the element for an attribute. By default, the error is only logged when debugging is enabled with `globalThis.DEBUG` (which must be set before AI-UI is imported). When `logDynamicErrors` is `true`, the error is always reported with `console.error`, with the element affected.
 
 ### tag.nodes
 ```typescript

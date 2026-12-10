@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.20.2
+
+Two new `tag()` options, both off by default, so existing code is unaffected unless it sets them:
+
+- `latestAssignmentWins`: assigning a value, promise or stream to an attribute or iterable property stops any stream assigned to it earlier, so the most recent assignment wins. By default, a stream assigned with `attributes` carries on alongside a stream assigned later, and overwrites a value assigned later with its next value. See [api-reference.md](../guide/api-reference.md#tag-options-latestassignmentwins) (#64).
+- `logDynamicErrors`: an error that ends dynamic content (a child or an attribute) is always reported with `console.error`, with the element affected. By default, errors are only logged when `globalThis.DEBUG` is set (#66).
+
+This release also fixes the following bugs:
+
+- A dynamic child (an async iterable used as a child) whose value is itself an async iterable (for example, `Iterators.map(queries, q => results(q))`), or a promise resolving to one, now works. Before, the outer iterable was stopped as soon as the inner one first updated, so its later values were never shown. Each inner iterable is now stopped when the outer one yields its next value, and they are all stopped when they are removed from the document (#65).
+- When two streams are assigned to the same attribute of an element (for example, by `el.attributes = { title: a }` and then `el.attributes = { title: b }`), both are now stopped when the element is removed. Before, only the most recent was; the earlier one was left waiting, and its `finally` blocks never ran (#64).
+- With `globalThis.DEBUG` set, an error that ends a dynamic child is now logged, as errors in dynamic attributes already were (#66).
+
 ## 0.20.1
 
 New guide: [Thinking in AI-UI: writing idiomatic components](../guide/thinking-in-ai-ui.md) explains how the features work together, and how to recognise code that uses the AI-UI API without following its model (for example, keeping the DOM in step with state by hand inside `constructed()`). It is written for LLMs and coding assistants writing AI-UI code, which should read it first, and is equally useful for people. It is linked from the README and the guide index.
