@@ -916,6 +916,9 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
 
   function done(v: IteratorResult<HelperAsyncIterator<Required<U>[typeof Symbol.asyncIterator]>, any> | undefined) {
     const result = { done: true, value: v?.value };
+    // The final consumer may have a next() waiting, which the source won't now settle, so end it here. This has no
+    // effect if `current` has already settled
+    current?.resolve(result as IteratorResult<T>);
     ai = mai = current = null!;
     latest = undefined;
     return result;
@@ -951,7 +954,7 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
           consumers.delete(this);
           if (consumers.size)
             return Promise.resolve({ done: true, value: ex });
-          return Promise.resolve(ai?.throw?.(ex) ?? ai?.return?.(ex)).then(done, done)
+          return stopSource(() => ai?.throw?.(ex) ?? ai?.return?.(ex), ex);
         },
 
         return(v?: any) {
@@ -961,11 +964,25 @@ function multi<U extends PartialIterable>(this: U): AsyncExtraIterable<HelperAsy
           consumers.delete(this);
           if (consumers.size)
             return Promise.resolve({ done: true, value: v });
-          return Promise.resolve(ai?.return?.(v)).then(done, done)
+          return stopSource(() => ai?.return?.(v), v);
         }
       };
     }
   };
+
+  /* The final consumer has stopped, so stop the source, but don't wait for it. An async generator only settles
+    return() (and a pending next()) once whatever it's awaiting has resolved, which may be never. Before, the final
+    consumer's return(), and any next() it had waiting, waited for the source, so a `for await` over a multi() of a
+    stalled generator could hang at its `break` (#76) */
+  function stopSource(stop: () => unknown, v: any) {
+    try {
+      const stopping = stop();
+      if (isPromiseLike(stopping)) stopping.then(undefined, () => { });
+    } catch (ex) {
+      // As before, an exception stopping the source isn't passed to the consumer
+    }
+    return Promise.resolve(done({ done: true, value: v }));
+  }
   return withHelpers(mai);
 }
 
