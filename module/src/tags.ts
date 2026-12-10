@@ -171,22 +171,39 @@ type ExtendedTagResult<BaseCreator extends ExTagCreator<any>, SuppliedDefinition
     >
   >
 
+/* The constraint on the definitions passed to extended(). It is never a restriction (any object satisfies it), but
+TS uses it as the contextual type of the definitions, so the event parameter of an event handler in `override` is
+typed (eg: `onkeydown(e)` gives `e` the type KeyboardEvent). The handlers have no `this` parameter, so `this` is given
+by ThisType<> as for other members (#71). The index signatures stop this being a "weak type", which an object
+with none of its (optional) members would fail to satisfy. */
+type DefinitionsContext = {
+  [k: string]: unknown;
+  override?: { [k: string]: unknown } & {
+    [K in keyof GlobalEventHandlers]?: Exclude<GlobalEventHandlers[K], null> extends (e: infer E) => infer R
+      ? ((e: E) => R) | null
+      : GlobalEventHandlers[K]
+  }
+}
+/* If nothing could be inferred for the definitions (eg: `extended({})`), TS gives the constraint, which is treated as no definitions */
+type Supplied<S> = [S] extends [DefinitionsContext] ? [DefinitionsContext] extends [S] ? {} : S : S;
+type SuppliedOverrides<S> = Supplied<S> extends Overrides ? Supplied<S> : {};
+
 // `this` in this.extended(...) is BaseCreator
 interface ExtendedTag {
   <
     BaseCreator extends ExTagCreator<any>,
-    SuppliedDefinitions,
-    Definitions extends Overrides = SuppliedDefinitions extends Overrides ? SuppliedDefinitions : {},
+    SuppliedDefinitions extends DefinitionsContext,
+    Definitions extends Overrides = SuppliedOverrides<SuppliedDefinitions>,
     TagInstance extends InstanceUniqueID = InstanceUniqueID
   >(this: BaseCreator, _: (inst:TagInstance) => SuppliedDefinitions & ThisType<CombinedThisType<Definitions, BaseCreator>>)
-  : ExtendedTagResult<BaseCreator, SuppliedDefinitions, Definitions>
+  : ExtendedTagResult<BaseCreator, Supplied<SuppliedDefinitions>, Definitions>
 
   <
     BaseCreator extends ExTagCreator<any>,
-    SuppliedDefinitions,
-    Definitions extends Overrides = SuppliedDefinitions extends Overrides ? SuppliedDefinitions : {}
+    SuppliedDefinitions extends DefinitionsContext,
+    Definitions extends Overrides = SuppliedOverrides<SuppliedDefinitions>
   >(this: BaseCreator, _: SuppliedDefinitions & ThisType<CombinedThisType<Definitions, BaseCreator>>)
-  : ExtendedTagResult<BaseCreator, SuppliedDefinitions, Definitions>
+  : ExtendedTagResult<BaseCreator, Supplied<SuppliedDefinitions>, Definitions>
 }
 
 type CheckIsIterablePropertyValue<T, Prefix extends string = ''> = {
