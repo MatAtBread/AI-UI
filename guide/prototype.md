@@ -298,7 +298,7 @@ Note, you get proxied Array members like `length` for free:
 ```
 
 #### iterable 'async helpers' need a tweak to pass TypeScript type-checking
-Finally, due to a limitation of TypeScript, although iterable properties are _always_ created with [helpers](./iterators.md), so you can `map`, `filter` and `merge` (they are built `multi`, so you never need to do this), they appear in the type declarations as optional. Without this, TypeScript will conplain that expressions like `elt.numIter = 10` aren't valid, as `elt.numIter` would require a defintion of `map`, `[Symbol.asyncIterator]`, etc.
+Finally, due to a limitation of TypeScript, although iterable properties are _always_ created with [helpers](./iterators.md), so you can `map`, `filter` and `merge` (they are built `multi`, so you never need to do this), they appear in the type declarations as optional. Without this, TypeScript will complain that expressions like `elt.numIter = 10` aren't valid, as `elt.numIter` would require a definition of `map`, `[Symbol.asyncIterator]`, etc.
 
 To avoid this issue in TypeScript, follow the helper with a [`!`](https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#non-null-assertion-operator-postfix-) to tell TypeScript that the helper really is present, since it always is:
 ```typescript
