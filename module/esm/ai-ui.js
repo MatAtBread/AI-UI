@@ -2,6 +2,7 @@ import { isPromiseLike } from './deferred.js';
 import { Ignore, asyncIterator, defineIterableProperty, isAsyncIter } from './iterators.js';
 import { when } from './when.js';
 import { DEBUG, console, timeOutWarn } from './debug.js';
+import { asFeed, currentFeed, endFeed, isFeeding, startFeed, stopFeed } from './feeds.js';
 import { isNode, isElement, isHTMLElement } from './dom.js';
 import { callStackSymbol } from './tags.js';
 /* Export useful stuff for users of the bundled code */
@@ -129,11 +130,20 @@ export const tag = function (_1, _2, _3) {
             ? [null, _1, _2]
             : [null, standandTags, _1];
     const commonProperties = options?.commonProperties;
+    const latestAssignmentWins = Boolean(options?.latestAssignmentWins);
     const thisDoc = options?.document ?? globalThis.document;
     const isTestEnv = thisDoc.documentURI === 'about:testing';
     const DynamicElementError = options?.ErrorTag || function DyamicElementError({ error }) {
         return thisDoc.createComment(error instanceof Error ? error.toString() : 'Error:\n' + JSON.stringify(error, null, 2));
     };
+    /* Report an error that has ended dynamic content: always if the logDynamicErrors option is set (#66), otherwise only
+      if DEBUG is on. `where` is the element affected (or the nodes, if they are not in an element) */
+    function reportDynamicError(message, error, where, ...debugInfo) {
+        if (options?.logDynamicErrors)
+            globalThis.console.error('(AI-UI)', message, error, where, ...(DEBUG ? debugInfo : []));
+        else
+            console.warn(message, error, Array.isArray(where) ? where.map(logNode).join('\n') : logNode(where), ...debugInfo);
+    }
     const removedNodes = options?.sharedRemovalTracking ? sharedMutationTracker(thisDoc) : mutationTracker(thisDoc);
     function DomPromiseContainer(label) {
         return thisDoc.createComment(label ? label.toString() : DEBUG
@@ -267,6 +277,18 @@ export const tag = function (_1, _2, _3) {
     /* Add any user supplied prototypes */
     if (commonProperties)
         deepDefine(tagPrototypes, commonProperties);
+    /* The nodes for `c`, built as the content of the dynamic child `region` (if any), so any dynamic children within
+      them are nested in it (#65) */
+    function nodesWithin(region, c) {
+        const outer = enclosingRegion;
+        enclosingRegion = region;
+        try {
+            return [...nodes(c)];
+        }
+        finally {
+            enclosingRegion = outer;
+        }
+    }
     function* nodes(...childTags) {
         function notViableTag(c) {
             return (c === undefined || c === null || c === Ignore);
@@ -276,10 +298,11 @@ export const tag = function (_1, _2, _3) {
                 continue;
             if (isPromiseLike(c)) {
                 let g = [DomPromiseContainer()];
+                const enclosing = enclosingRegion;
                 c.then(replacement => {
                     const old = g;
                     if (old) {
-                        g = [...nodes(replacement)];
+                        g = nodesWithin(enclosing, replacement);
                         removedNodes.onRemoval(g, trackNodes, () => { g = undefined; });
                         for (let i = 0; i < old.length; i++) {
                             if (i === 0)
@@ -287,6 +310,7 @@ export const tag = function (_1, _2, _3) {
                             else
                                 old[i].remove();
                         }
+                        enclosing?.replaced(old, g);
                     }
                 });
                 if (g)
@@ -339,15 +363,32 @@ export const tag = function (_1, _2, _3) {
                 };
                 // It's possible that this async iterator is a boxed object that also holds a value
                 const unboxed = c.valueOf();
+                const enclosing = enclosingRegion;
+                // `replacement` is also the key for this dynamic child's removal handlers, so it doesn't replace those of
+                // any other dynamic child showing the same nodes, such as the one it's nested in (#65)
                 const replacement = {
-                    nodes: ((unboxed === c) ? [] : [...nodes(unboxed)]),
+                    nodes: null,
+                    // A dynamic child nested in this one has replaced some of the nodes this one shows (#65)
+                    replaced(old, now) {
+                        if (!this.nodes)
+                            return;
+                        const was = new Set(old);
+                        const i = this.nodes.findIndex(e => was.has(e));
+                        if (i < 0)
+                            return;
+                        removedNodes.onRemoval(old, replacement);
+                        this.nodes = [...this.nodes.slice(0, i), ...now, ...this.nodes.slice(i).filter(e => !was.has(e))];
+                        removedNodes.onRemoval(now, replacement, terminateSource);
+                        enclosing?.replaced(old, now);
+                    },
                     [Symbol.iterator]() {
                         return this.nodes?.[Symbol.iterator]() ?? { next() { return { done: true, value: undefined }; } };
                     }
                 };
+                replacement.nodes = (unboxed === c) ? [] : nodesWithin(replacement, unboxed);
                 if (!replacement.nodes.length)
                     replacement.nodes = [DomPromiseContainer()];
-                removedNodes.onRemoval(replacement.nodes, trackNodes, terminateSource);
+                removedNodes.onRemoval(replacement.nodes, replacement, terminateSource);
                 // DEBUG support
                 const debugUnmounted = DEBUG
                     ? (() => {
@@ -375,11 +416,12 @@ export const tag = function (_1, _2, _3) {
                                 notYetMounted = false;
                             if (!terminateSource(!n.length)) {
                                 debugUnmounted?.();
-                                removedNodes.onRemoval(replacement.nodes, trackNodes);
-                                replacement.nodes = [...nodes(unbox(es.value))];
+                                const old = replacement.nodes;
+                                removedNodes.onRemoval(old, replacement);
+                                replacement.nodes = nodesWithin(replacement, unbox(es.value));
                                 if (!replacement.nodes.length)
                                     replacement.nodes = [DomPromiseContainer()];
-                                removedNodes.onRemoval(replacement.nodes, trackNodes, terminateSource);
+                                removedNodes.onRemoval(replacement.nodes, replacement, terminateSource);
                                 const retained = n.length > 1 ? new Set(replacement.nodes) : undefined;
                                 for (let i = 0; i < n.length; i++) {
                                     if (i === 0)
@@ -388,17 +430,24 @@ export const tag = function (_1, _2, _3) {
                                         n[i].remove();
                                     removedNodes.add(n[i]);
                                 }
+                                enclosing?.replaced(old, replacement.nodes);
                                 step();
                             }
                         }
                     }).catch((errorValue) => {
+                        const error = errorValue?.value ?? errorValue;
                         const n = replacement.nodes?.filter(n => Boolean(n?.parentNode));
                         if (n?.length) {
-                            n[0].replaceWith(DynamicElementError({ error: errorValue?.value ?? errorValue }));
+                            reportDynamicError("Dynamic content termination", error, n[0].parentNode ?? n, insertionStack);
+                            const errorNode = DynamicElementError({ error });
+                            n[0].replaceWith(errorNode);
                             n.slice(1).forEach(e => e?.remove());
+                            enclosing?.replaced(replacement.nodes, [errorNode]);
                         }
-                        else
-                            console.warn("Can't report error", errorValue, replacement.nodes?.map(logNode));
+                        else if (replacement.nodes)
+                            reportDynamicError("Dynamic content termination (not shown, as it is not in the document)", error, replacement.nodes, insertionStack);
+                        else // Already stopped, as it was removed from the document
+                            console.warn("Can't report error", errorValue);
                         replacement.nodes = null;
                         ap = null;
                     });
@@ -537,6 +586,12 @@ export const tag = function (_1, _2, _3) {
                         else // @ts-ignore
                             d[k] = v;
                     };
+                // With the latestAssignmentWins option, a value assigned to d[k] (other than by the stream feeding it) stops
+                // any stream (or promise) feeding it (#64)
+                const assigned = latestAssignmentWins
+                    ? (k) => { if (!isFeeding())
+                        stopFeed(d, k); }
+                    : undefined;
                 for (const [k, srcDesc] of sourceEntries) {
                     try {
                         if ('value' in srcDesc) {
@@ -545,7 +600,19 @@ export const tag = function (_1, _2, _3) {
                                 assignIterable(value, k);
                             }
                             else if (isPromiseLike(value)) {
+                                let feed;
+                                if (latestAssignmentWins && !isFeeding()) {
+                                    feed = { source: value, stop() { feed = undefined; } };
+                                    startFeed(d, k, feed);
+                                }
+                                const isPromised = Boolean(feed);
                                 value.then(v => {
+                                    if (isPromised) {
+                                        // Another value has been assigned since this promise was
+                                        if (!feed)
+                                            return;
+                                        endFeed(d, k, feed);
+                                    }
                                     if (!removedNodes.has(base)) {
                                         if (v && typeof v === 'object') {
                                             // Special case: this promise resolved to an async iterator
@@ -561,9 +628,10 @@ export const tag = function (_1, _2, _3) {
                                                 set(k, v);
                                         }
                                     }
-                                }, error => console.log(`Exception in promised attribute '${k}'`, error, logNode(d)));
+                                }, error => reportDynamicError(`Exception in promised attribute '${k}'`, error, base));
                             }
                             else if (!isAsyncIter(value)) {
+                                assigned?.(k);
                                 // This has a real value, which might be an object
                                 if (value && typeof value === 'object' && !isPromiseLike(value))
                                     assignObject(value, k);
@@ -584,13 +652,43 @@ export const tag = function (_1, _2, _3) {
                     }
                 }
                 function assignIterable(iter, k) {
+                    let feed;
+                    if (latestAssignmentWins && !isFeeding()) {
+                        // This stream is already feeding d[k], so there's nothing to do
+                        if (currentFeed(d, k)?.source === iter)
+                            return;
+                        feed = { source: iter, stop() { stop(); } };
+                        startFeed(d, k, feed);
+                    }
                     let ap = asyncIterator(iter);
+                    // Each stream has its own removal handler, so another stream assigned to the same key doesn't replace it
+                    const removalKey = {};
+                    // The stream has finished, or been stopped
+                    const finished = () => {
+                        ap = null;
+                        removedNodes.onRemoval([base], removalKey);
+                        if (feed)
+                            endFeed(d, k, feed);
+                    };
+                    // Stop the stream, as another value has been assigned to d[k] (#64)
+                    const stop = () => {
+                        const it = ap;
+                        if (it) {
+                            finished();
+                            it.return?.();
+                        }
+                    };
                     // DEBUG support
                     let createdAt = Date.now() + timeOutWarn;
                     const createdBy = DEBUG && new Error("Created by").stack;
                     let mounted = false;
                     const update = (es) => {
-                        if (!es.done) {
+                        if (!ap)
+                            return; // Stopped
+                        if (es.done) {
+                            finished();
+                        }
+                        else {
                             mounted = mounted || base.isConnected;
                             // If we have been mounted before, but aren't now, remove the consumer
                             if (removedNodes.has(base)) {
@@ -600,40 +698,46 @@ export const tag = function (_1, _2, _3) {
                                 return;
                             }
                             const value = unbox(es.value);
-                            if (typeof value === 'object' && value !== null) {
-                                /*
-                              THIS IS JUST A HACK: `style` has to be set member by member, eg:
-                                e.style.color = 'blue'        --- works
-                                e.style = { color: 'blue' }   --- doesn't work
-                              whereas in general when assigning to property we let the receiver
-                              do any work necessary to parse the object. This might be better handled
-                              by having a setter for `style` in the PoElementMethods that is sensitive
-                              to the type (string|object) being passed so we can just do a straight
-                              assignment all the time, or making the decsion based on the location of the
-                              property in the prototype chain and assuming anything below "PO" must be
-                              a primitive
-                              */
-                                const destDesc = Object.getOwnPropertyDescriptor(d, k);
-                                if (k === 'style' || !destDesc?.set)
-                                    assign(d[k], value);
-                                else
-                                    set(k, value);
-                            }
-                            else {
-                                // Src is not an object (or is null) - just assign it, unless it's undefined
-                                if (value !== undefined)
-                                    set(k, value);
-                            }
+                            // These assignments are made by the stream, so don't stop it (#64)
+                            asFeed(() => {
+                                if (typeof value === 'object' && value !== null) {
+                                    /*
+                                  THIS IS JUST A HACK: `style` has to be set member by member, eg:
+                                    e.style.color = 'blue'        --- works
+                                    e.style = { color: 'blue' }   --- doesn't work
+                                  whereas in general when assigning to property we let the receiver
+                                  do any work necessary to parse the object. This might be better handled
+                                  by having a setter for `style` in the PoElementMethods that is sensitive
+                                  to the type (string|object) being passed so we can just do a straight
+                                  assignment all the time, or making the decsion based on the location of the
+                                  property in the prototype chain and assuming anything below "PO" must be
+                                  a primitive
+                                  */
+                                    const destDesc = Object.getOwnPropertyDescriptor(d, k);
+                                    if (k === 'style' || !destDesc?.set)
+                                        assign(d[k], value);
+                                    else
+                                        set(k, value);
+                                }
+                                else {
+                                    // Src is not an object (or is null) - just assign it, unless it's undefined
+                                    if (value !== undefined)
+                                        set(k, value);
+                                }
+                            });
                             if (DEBUG && !mounted && createdAt < Date.now()) {
                                 createdAt = Number.MAX_SAFE_INTEGER;
                                 console.warn(`Element with async attribute '${k}' not mounted after ${timeOutWarn / 1000} seconds. If it is never mounted, it will leak.\nElement contains: ${logNode(base)}\n${createdBy}`);
                             }
-                            ap.next().then(update).catch(error);
+                            ap?.next().then(update).catch(error);
                         }
                     };
                     const error = (errorValue) => {
+                        if (!ap)
+                            return; // Stopped
+                        finished();
                         if (errorValue) {
-                            console.warn("Dynamic attribute termination", errorValue, k, logNode(d), createdBy, logNode(base));
+                            reportDynamicError(`Dynamic attribute termination '${k}'`, errorValue, base, createdBy || '');
                             base.appendChild(DynamicElementError({ error: errorValue }));
                         }
                     };
@@ -642,7 +746,8 @@ export const tag = function (_1, _2, _3) {
                         update({ done: false, value: unboxed });
                     else
                         ap.next().then(update).catch(error);
-                    removedNodes.onRemoval([base], k, () => { ap.return?.(); ap = null; });
+                    if (ap)
+                        removedNodes.onRemoval([base], removalKey, stop);
                 }
                 function assignObject(value, k) {
                     if (isNode(value)) {
@@ -742,7 +847,7 @@ export const tag = function (_1, _2, _3) {
                     reAssign.add(k);
                 }
                 else {
-                    defineIterableProperty(e, k, tagDefinition.iterable[k], options?.iterableBacklog);
+                    defineIterableProperty(e, k, tagDefinition.iterable[k], options?.iterableBacklog, latestAssignmentWins);
                 }
             });
             if (combinedAttrs[callStackSymbol] === newCallStack) {
@@ -774,8 +879,9 @@ export const tag = function (_1, _2, _3) {
                             }
                         }
                 }
+                // These aren't new assignments, so they don't stop a stream assigned in constructed() (#64)
                 if (hasInitialValues)
-                    Object.assign(e, combinedInitialIterableValues);
+                    asFeed(() => Object.assign(e, combinedInitialIterableValues));
             }
             return e;
         };
@@ -917,6 +1023,8 @@ export const tag = function (_1, _2, _3) {
     // @ts-ignore
     return baseTagCreators;
 };
+/* The dynamic child whose nodes are being built, if any */
+let enclosingRegion;
 /* Passed to the source of dynamic content when it is removed from the DOM, if TagFunctionOptions.sharedRemovalError is set */
 const sharedRemovalError = Object.freeze(new Error("Element(s) have been removed from the document"));
 /* One tracker per document, shared by the tag() calls that set TagFunctionOptions.sharedRemovalTracking */

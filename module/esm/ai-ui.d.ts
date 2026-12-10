@@ -18,6 +18,10 @@ export interface TagFunctionOptions<OtherMembers extends Record<string | symbol,
     sharedRemovalTracking?: boolean;
     /** When DEBUG is off, terminate the source of dynamic content removed from the DOM with a single shared Error, rather than creating one each time. See guide/api-reference.md */
     sharedRemovalError?: boolean;
+    /** Report errors that end dynamic content (children and attributes) with console.error, even when DEBUG is off. See guide/api-reference.md */
+    logDynamicErrors?: boolean;
+    /** Assigning a value, promise or stream to an attribute or iterable property stops any stream (or promise) assigned to it earlier, so the most recent assignment wins. See guide/api-reference.md */
+    latestAssignmentWins?: boolean;
     /** @deprecated - legacy support */
     enableOnRemovedFromDOM?: boolean;
 }

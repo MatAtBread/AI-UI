@@ -1,5 +1,6 @@
 import { DEBUG, console } from "./debug.js";
 import { deferred, isObjectLike, isPromiseLike } from "./deferred.js";
+import { isFeeding, startFeed, stopFeed, endFeed } from "./feeds.js";
 export const Iterability = Symbol("Iterability");
 // NB: This also (incorrectly) passes sync iterators, as the protocol names are the same
 function isAsyncIterator(o) {
@@ -179,7 +180,7 @@ export const debounceQueueIteratableIterator = internalDebounceQueueIteratableIt
    This routine creates the getter/setter for the specified property, and manages the aassociated async iterator.
 */
 const _proxiedAsyncIterator = Symbol('_proxiedAsyncIterator');
-export function defineIterableProperty(obj, name, v, backlog = 'distinct') {
+export function defineIterableProperty(obj, name, v, backlog = 'distinct', latestAssignmentWins = false) {
     // The queue of assigned values, and the multi-consumer iterable that reads it. We don't create these until
     // a value is assigned or a consumer starts iterating. When the last consumer leaves, `multi` closes the queue
     // to release it, so we create a new pair for the next assignment or consumer.
@@ -221,6 +222,12 @@ export function defineIterableProperty(obj, name, v, backlog = 'distinct') {
                     if (piped === v)
                         return;
                     piped = v;
+                    // With latestAssignmentWins (#64), this also stops a stream assigned to this property as an attribute
+                    // (unless it's a value from that stream)
+                    const feed = latestAssignmentWins && !isFeeding() ? { source: v, stop() { if (piped === v)
+                            piped = undefined; } } : undefined;
+                    if (feed)
+                        startFeed(obj, name, feed);
                     let stack = DEBUG ? new Error() : undefined;
                     if (DEBUG)
                         console.info(new Error(`Iterable "${name.toString()}" has been assigned to consume another iterator. Did you mean to declare it?`));
@@ -231,12 +238,22 @@ export function defineIterableProperty(obj, name, v, backlog = 'distinct') {
                         }
                         push(y?.valueOf());
                     }).catch(ex => console.info(ex))
-                        .finally(() => (v === piped) && (piped = undefined));
+                        .finally(() => {
+                        if (v === piped)
+                            piped = undefined;
+                        if (feed)
+                            endFeed(obj, name, feed);
+                    });
                     // Early return as we're going to pipe values in later
                     return;
                 }
                 else {
-                    if (piped && DEBUG) {
+                    if (latestAssignmentWins) {
+                        // Stop any stream feeding this property, unless this value is from that stream (#64)
+                        if (!isFeeding())
+                            stopFeed(obj, name);
+                    }
+                    else if (piped && DEBUG) {
                         console.log(`Iterable "${name.toString()}" is already piped from another iterator, and might be overrwitten later`);
                     }
                     a = box(v, extras);
