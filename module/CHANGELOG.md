@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.0
+
+**Runtime behaviour changes**:
+
+1. **`when()` results stop when their element is removed from the document**, whatever their sources. Before, only event sources noticed, and only when the next event of that type happened; a `when()` of a promise, an async iterable or `'@ready'` kept running for good. Now its consumers end (a `consume()` resolves), and each async iterable passed to `when()` is stopped with `return()`. So `this.when(source).consume(fn)` is a side effect outside the DOM whose lifetime is managed, like a binding in the layout. This applies to `elt.when(...)` and the global `when(container, ...)`. An element that is never added to the document is never removed, so its `when()` results keep going, as before. See [side effects that stop with the element](../guide/thinking-in-ai-ui.md#side-effects-that-stop-with-the-element) (#74).
+2. **Objects in attributes, `override` and `declare` are merged only when that makes sense.** A plain object (an object literal, or an array) is still merged, member by member, into the property's existing object (a "deep partial"). Any other object (an instance of a class, or a `Date`, `Map`, `URL`...) is now assigned by reference. Before, it was merged into the existing object, so the property got a copy without the instance's prototype (and so without its methods), and an object with no own properties, such as a `Date` or `URL`, changed nothing. An object assigned over `null`, `undefined` or a primitive value now replaces it (with a copy, if it's a plain object). Before, it threw a `TypeError` (`Cannot convert undefined or null to object`, or `Cannot create property ... on string`). So `Panel({ shell })` with `declare: { shell: null as Shell | null }` now gives the panel your `shell`. See [objects: merged or assigned by reference](../guide/prototype.md#objects-merged-or-assigned-by-reference) (#69).
+
+New in the types:
+
+- An event handler in `override` has its event parameter typed from its name, as it does in an attribute object: in `override: { onkeydown(e) { ... } }`, `e` is a `KeyboardEvent`. Before, it was implicitly `any`, which `strict` TypeScript reports as an error (TS7006). A handler annotated with a narrower type than its event (`onclick(e: KeyboardEvent)`) is now reported where it's declared (#71).
+- An iterable property can be passed to `when()`: `this.when(this.count)` yields the property's values. Before, TypeScript rejected it, although it worked at runtime (#74).
+
+This release also fixes the following bugs:
+
+- `multi()`: when the last consumer stops (with `return()` or `throw()`) while it is waiting for a value, its `return()` and the waiting `next()` now resolve straight away. Before, they waited for the source to stop, and an async generator that was awaiting something stops only when that resolves, so a `for await` loop over the `multi()` of such a generator could hang at its `break`. The source is still told to stop (#76).
+
+Documentation (#70, #72, #73):
+
+- In TypeScript, assigning a plain array to an iterable array property (`elt.items = [1, 2]`), or to an array nested in an iterable object, is reported as an error (TS2322), as the property's helper `map` clashes with the array's `map`. This is a limitation of TypeScript, which can't give a property different types for reading and assigning when its name isn't known in advance. The guide now explains this, and that `elt.attributes = { items: [1, 2] }` does the same thing and type-checks. The iterable array example in [prototype.md](../guide/prototype.md#iterable-array-properties) is corrected (#70).
+- [Thinking in AI-UI](../guide/thinking-in-ai-ui.md#testing-outside-a-browser) has a section on testing outside a browser, with the problems reported in happy-dom: `on...` property handlers called without `this`, and `aria*` properties not reflected to attributes (#72).
+- The private instance example in [instance.md](../guide/instance.md) is corrected, and typos throughout the guide are fixed (#73).
+
 ## 0.20.2
 
 **Runtime behaviour change**: new defaults for the `tag()` options. An option that isn't specified (or is `undefined`) now takes these defaults. A value you specify always overrides the default. See [api-reference.md](../guide/api-reference.md#tag-options-defaults).

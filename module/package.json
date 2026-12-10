@@ -60,5 +60,5 @@
   },
   "type": "module",
   "types": "./esm/ai-ui.d.ts",
-  "version": "0.20.2"
+  "version": "0.21.0"
 }
