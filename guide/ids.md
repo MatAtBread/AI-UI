@@ -86,7 +86,7 @@ Ok, so this works, but it has some nastiness:
     ];
   }
 ```
-...but you quickly get into a mess if you have dependancies between your local variables, for example if some of the elements are created conditionally, or forward reference local variables created later in the DOM tree that haven't been initialised.
+...but you quickly get into a mess if you have dependencies between your local variables, for example if some of the elements are created conditionally, or forward reference local variables created later in the DOM tree that haven't been initialised.
 
 Basically, this technique works well for simple layouts when you just need to grab a reference, but isn't scalable and doesn't solve the problem of forward references or needing to assign an implementation to a stub method.
 

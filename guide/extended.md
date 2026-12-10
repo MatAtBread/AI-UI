@@ -34,7 +34,7 @@ TagFunctionName.extended(spec:{
 Extending existing tags is all about _inheritance_ and _composition_.
 
 * [`declare`, `override` & `iterable`](./prototype.md) are for _inheritance_. They provide a way to say a new tag function is just like an existing one, with some different or new attributes and methods.
-* [`constructed()`](./constructed.md) is mainly about _composition_. It provides a way to say a new tag contains other tags, and also to introduce behaviours to control the tag and it's children.
+* [`constructed()`](./constructed.md) is mainly about _composition_. It provides a way to say a new tag contains other tags, and also to introduce behaviours to control the tag and its children.
 
 These two techniques often work well together.
 

@@ -244,6 +244,18 @@ button({ onclick: () => this.ask(this.ids.question.value) }, 'Send')
 
 `when()` consumers run *after* the event has been dispatched, so `preventDefault()` and `stopPropagation()` have no effect in them. Do those in an `on...` handler.
 
+In `override`, a handler's event parameter is typed from its name, as it is for an `on...` attribute, and `this` is the element:
+
+```typescript
+const Confirm = dialog.extended({
+  declare: { cancelled: 0 },
+  override: {
+    oncancel(e) { e.preventDefault(); this.cancelled++ },   // e: Event
+    onkeydown(e) { if (e.key === 'Enter') this.close() }      // e: KeyboardEvent
+  }
+});
+```
+
 ### 5. Refer to children by `ids`, not by variables
 
 ```typescript
@@ -382,11 +394,43 @@ async function* ticker(url: string) {
 
 Note that an async generator only sees `return()` when it next resumes. A generator waiting in `await` finishes that await first, then runs its `finally`.
 
-Things that aren't async iterators bound into the layout don't have their lifetimes managed. A `setInterval` started in `constructed()`, or a `.consume(...)` of a stream that isn't bound to an element, keeps running after the element is removed. Prefer a generator in the layout.
+Things that aren't async iterators bound into the layout, or `when(...)` results, don't have their lifetimes managed. A `setInterval` started in `constructed()`, or a `.consume(...)` of a stream that isn't bound to an element, keeps running after the element is removed. Prefer a generator in the layout. For a side effect outside the DOM, consume it through `this.when(...)`, which stops when the element is removed (see [rule 10](#side-effects-that-stop-with-the-element)).
 
 ### 10. Remember that iterators are lazy, and use `consume` sparingly
 
 Async iterators do nothing until something consumes them. AI-UI consumes the ones in the layout, so most code never calls `consume`. Use `.consume(fn)` only for genuine side effects outside the DOM, such as saving to storage, logging, or sending a request. If the side effect is "set a property of an element", bind the property instead (rule 3).
+
+#### Side effects that stop with the element
+
+The result of `elt.when(...)` stops when `elt` is removed from the document, whatever its sources: events, promises, async iterables or iterable properties. Its consumers end (a `consume` resolves), and each source is stopped with `return()`. So a side effect consumed through `this.when(...)` has its lifetime managed, like a binding in the layout. This covers the two cases a component embedded in another application usually has:
+
+```typescript
+// Adapt a `subscribe(callback) => unsubscribe` API to an async iterable. The queue's `stop` callback runs when
+// the iteration is stopped, so the subscription ends with it
+function fromCallback<T>(subscribe: (callback: (value: T) => void) => () => void) {
+  const queue = Iterators.queueIteratableIterator<T>(() => unsubscribe());
+  const unsubscribe = subscribe(value => queue.push(value));
+  return queue;
+}
+
+const Panel = div.extended({
+  iterable: { badge: false },
+  declare: {
+    show() { /* ... */ }
+  },
+  constructed() {
+    // In: callbacks from the host drive a method. Unsubscribes when the panel is removed
+    this.when(fromCallback(host.onOpenRequest)).consume(() => this.show());
+    // Out: an iterable property mirrored to the host. Stops when the panel is removed
+    this.when(this.badge).consume(on => host.setBadge(on.valueOf()));
+    return /* the layout */;
+  }
+});
+```
+
+An element that is never added to the document is never removed, so its `when(...)` results keep running. Use a queue (as above), rather than an async generator, to adapt callbacks: an async generator only runs its `finally` when it next resumes, so one waiting for a callback that never comes never unsubscribes.
+
+Prefer this to assigning the stream to an iterable property when the values drive a method rather than the layout. A stream assigned to a property is stopped by the next assignment to that property (see [`latestAssignmentWins`](./api-reference.md#tag-options-latestassignmentwins)), so a method that also assigns the property, such as `dismiss()`, would end it.
 
 **AI-UI's async iterables behave like standard async generators.** An async generator, and the result of `merge`, `combine` or any helper (`map`, `filter`...), is a single iteration. If several consumers read one, they share it, as they would a generator:
 
@@ -594,9 +638,21 @@ Compared with the version at the top of the page:
 
 **Iterable primitives are objects.** An iterable property holding a primitive is a boxed object, so it is always truthy and never `===` a primitive. Write `this.busy == true`, `this.count == 0` or `this.flag.valueOf()`, not `if (this.busy)` or `this.count === 0`. Values passed to helpers like `.map!(v => ...)` are plain primitives, so this only matters when you read the property directly. See [caveats](./prototype.md#caveats).
 
-**TypeScript needs `!` on an iterable property's helpers.** Write `this.count.map!(...)`, or use the standalone form `Iterators.map(this.count, ...)`. For the same reason, TypeScript won't accept an iterable property as a parameter of `when(...)`. Use `this.when(...).merge(this.prop)` instead.
+**TypeScript needs `!` on an iterable property's helpers.** Write `this.count.map!(...)`, or use the standalone form `Iterators.map(this.count, ...)`. An iterable property can be passed to `when(...)` as it is: `this.when(this.count)`.
+
+**In TypeScript, assign an array to an iterable array property with `attributes`.** `this.items = [1, 2]` works, but TypeScript reports an error (TS2322), because the property's helper `map` clashes with the array's `map`. `this.attributes = { items: [1, 2] }` does the same thing and type-checks, including for arrays nested in an iterable object. See [iterable array properties](./prototype.md#assigning-an-array-to-an-iterable-array-property-in-typescript).
 
 **`map` on an array iterable property is the iterator's `map`.** `this.items.map!(items => ...)` receives the whole array each time it changes, and `items.map(...)` inside the callback is `Array.prototype.map`. See [iterable array properties](./prototype.md#iterable-array-properties).
+
+**Attributes are data: plain objects are merged, other objects are assigned by reference.** An object literal (or an array) given as an attribute, or assigned with `attributes`, is merged into the property's existing object, member by member: `{ style: { color: 'red' } }` changes only the colour. The property gets a copy, not your object. An instance of a class (or a `Map`, `Date`, `URL`...) is assigned by reference, as is any object assigned over `null`, `undefined` or a primitive. So `Panel({ shell })` gives the panel your `shell` service if it's a class instance, and the declared default can be `null as Shell | null`. If the service is a plain object, or you would rather not pass it each time, close over it instead:
+
+```typescript
+const makePanel = (shell: Shell) => div.extended({
+  constructed() {
+    return button({ onclick: () => shell.open() }, 'Open');
+  }
+});
+```
 
 **Mutate an iterable object through the property.** `this.state.text = 'x'` yields. Changing the object you originally assigned does not, because the property holds a proxy, not your object. Assigning a new object (`this.state = {...}`) is often clearer.
 
@@ -614,6 +670,15 @@ Compared with the version at the top of the page:
 
 **Give `declare` methods and getters that use `this` a return type.** Without one, TypeScript may report that it "implicitly has return type 'any'", and then that `this.ids` doesn't exist.
 
+## Testing outside a browser
+
+AI-UI relies on the DOM behaving as the specification says. Test DOMs for Node don't always, so code that works in every browser can fail in a test suite:
+
+* **jsdom** doesn't scope `#id` selectors to the element they're used on. See [rule 5](#5-refer-to-children-by-ids-not-by-variables) for a workaround.
+* **happy-dom** (reported for version 20.11) calls an `on...` property handler without `this`, so an `override` handler that uses `this` throws. It also doesn't reflect `aria*` properties to attributes: after `override: { ariaLabel: 'Close' }`, `getAttribute('aria-label')` is `null`, so queries such as `getByRole` and `getByLabelText` don't find the element.
+
+If a test fails in a way the browser doesn't, try it in a real browser (for example, a browser test runner), or in another test DOM, before changing the component.
+
 ## Checklist
 
 Before finishing an AI-UI component, check that:
@@ -624,7 +689,7 @@ Before finishing an AI-UI component, check that:
 - [ ] Event handlers change state, call methods, or make simple DOM changes (add or remove an element, clear an input). None of them updates several elements to reflect a change of state.
 - [ ] Children are referred to through `this.ids`, not variables, wherever they could be replaced.
 - [ ] Data access is in generators or async functions with no DOM code, and the layout maps their values to tags.
-- [ ] Streams, sockets and timers are async generators bound into the layout, with cleanup in `finally`.
+- [ ] Streams, sockets and timers are async generators bound into the layout, with cleanup in `finally`. Side effects outside the DOM are consumed through `this.when(...)`, so they stop when the element is removed.
 - [ ] Dynamic regions are as small as practical, and don't contain inputs or other long-lived elements that would be recreated.
 - [ ] Iterable primitives are compared with `==` or `.valueOf()`, never tested for truthiness.
 - [ ] A chain (a generator, or a `merge`, `combine` or helper result) that is stored and consumed in more than one place ends with `.multi()`, or is assigned to an iterable property. `.multi()` isn't used anywhere else.

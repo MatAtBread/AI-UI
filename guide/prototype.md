@@ -2,13 +2,13 @@
 
 ## override
 
-Remeber how you can create a DOM element?
+Remember how you can create a DOM element?
 
 ```javascript
 const d = div({ id: 'foo' }); // Create a div element, with the specified ID
 const e = input({ type: 'password', style: { color: 'green' }}); // Create a password input field with green text
 ```
-Note how at each level, every field is optional: you don't have to supply all attributes, or all members of a structured attribute like `style`. You are specifying which values within the attributes should be _overridden_. All other attributes will have their default value, unless they are further overriden by the call to the extended tag function that actually creates the element, or by another call via `extended(...)`.
+Note how at each level, every field is optional: you don't have to supply all attributes, or all members of a structured attribute like `style`. You are specifying which values within the attributes should be _overridden_. All other attributes will have their default value, unless they are further overridden by the call to the extended tag function that actually creates the element, or by another call via `extended(...)`.
 
 As well as doing this when an element is created, you can specify your own extended tags that have different defaults:
 
@@ -24,7 +24,7 @@ const RedBox = div.extended({
 // creates a div with id='foo', and large text "Bar" on a red background
 const r = RedBox({ id: 'foo', style: { fontSize: '150%' }}, "Bar");
 ```
-Overrides can themselves be overriden when the element is actually created (by specifying the attribute in the first parameter), or in a further extension:
+Overrides can themselves be overridden when the element is actually created (by specifying the attribute in the first parameter), or in a further extension:
 ```javascript
 const ClickAndKill = RedBox.extended({
   override:{
@@ -60,12 +60,44 @@ document.body.append(ClickAndKill({
 >  };
 >```
 >
-> In common will all AI-UI property assigments, the values can be *async iterators* which will update the specified attributes when they yield a new value.
+> In common with all AI-UI property assignments, the values can be *async iterators* which will update the specified attributes when they yield a new value.
+
+### Objects: merged or assigned by reference
+
+A plain object (an object literal, or an array) in `override`, `declare` or an attribute object is merged into the property's existing object, member by member, as `style` is above. The property gets a copy, not the object you supplied. Any other object (an instance of a class, or a `Date`, `Map`, `URL`...) is assigned by reference, as it would be by `=`. So is any object assigned over `null`, `undefined` or a primitive value, since there's nothing to merge it into:
+
+```typescript
+class Shell { open() { /* ... */ } }
+const shell = new Shell();
+
+const Panel = div.extended({
+  declare: {
+    shell: null as Shell | null,      // assigned by reference: panel.shell === shell
+    options: { animate: true, delay: 100 }
+  }
+});
+
+const panel = Panel({ shell, options: { delay: 0 } }); // options is now { animate: true, delay: 0 }
+```
+
+A value for a standard DOM property is passed to the element as it would be by `=`, so in JavaScript `a({ href: new URL(...) })` sets the link (TypeScript requires a string), and an object given to a string property, such as `title`, becomes `"[object Object]"`.
+
+To give a component a service or other context that every instance shares, you can also close over it, rather than passing it as an attribute:
+
+```typescript
+const makePanel = (shell: Shell) => div.extended({
+  constructed() {
+    return button({ onclick: () => shell.open() }, 'Open');
+  }
+});
+```
+
+Event handlers in `override` have their event parameter typed from their name, as they do in an attribute object: in `onkeydown(e) { ... }`, `e` is a `KeyboardEvent`, and `this` is the element.
 
 
 ## declare
 
-`declare` is just like override, except it's for defining new properties that don't exist in the base tag you're extending. You'll get a TypeScript error if you try to declate an attribute that already exists in the base tag.
+`declare` is just like override, except it's for defining new properties that don't exist in the base tag you're extending. You'll get a TypeScript error if you try to declare an attribute that already exists in the base tag.
 
 ```typescript
 const NamedBox = div.extended({
@@ -216,7 +248,7 @@ The way iterables are implemented, you can always call `.valueOf()` to get the u
 
 ### iterable `object` properties
 
-If the `iterable` declares an object rather than a primtive (string, number, bigint, ...), it is Proxied into an async iterable. This means changes to the source do not cause the iterable to yield updates - you have to update the property on the element, not what it was assigned from.
+If the `iterable` declares an object rather than a primitive (string, number, bigint, ...), it is Proxied into an async iterable. This means changes to the source do not cause the iterable to yield updates - you have to update the property on the element, not what it was assigned from.
 
 This means that:
 ```javascript
@@ -248,9 +280,9 @@ iterable: {
 }
 ```
 
-When you assigned to a value, such as `elt.obj.nest.s = 'def';`, not only does `elt.obj.nest.s` yield, but all it's ancestors (`elt.obj.nest`, `elt.obj`), since they have changed as well. Similarly, when you assign an object value, all children that you are consuming that have changed (even if created or removed) will also yield, since changing an object changes all of it's members.
+When you assigned to a value, such as `elt.obj.nest.s = 'def';`, not only does `elt.obj.nest.s` yield, but all its ancestors (`elt.obj.nest`, `elt.obj`), since they have changed as well. Similarly, when you assign an object value, all children that you are consuming that have changed (even if created or removed) will also yield, since changing an object changes all of its members.
 
-> Note: Prior to v0.14.x, the follwing semantic differences also existed
+> Note: Prior to v0.14.x, the following semantic differences also existed
 > - iterable object properties must be declared
 > - iterables can't be arrays
 > - hierarchical yielding was inconsistent
@@ -262,43 +294,58 @@ As of v0.14.x, iterables can be arrays, however some caution is needed because `
 ```typescript
 const Chart = div.extended({
   iterable:{
-    data: [] as number[]  // WRONG: doesn't work as intended
+    data: [] as number[]
   },
   declare:{
-    myFunc() {
-      // ✅ Works - `slice` is member of data.values
+    allButLast() {
+      // ✅ Works - `slice` doesn't clash with an async helper, so it's the Array method
       return this.data.slice(0,-1);
     },
-    myOtherFunc() {
+    negated() {
       // We want to map members of the array held in this.data, NOT map the async iterator this.data
 
-      // ❌ `map` is the async helper function `map`. This fails as "n" represent the whole array when it changes
-      return this.data.map(n => -n); // This will yield asynchronously when this.data changes!
+      // ❌ `map` is the async helper function `map`. "n" is the whole array, and the result is an async iterable
+      //    that yields when this.data changes, not an array
+      // return this.data.map!(n => -n);
 
       // ✅ Works - call Array#map on the array value
       return Array.prototype.map.call(this.data, n => -n);
-
-      // ✅ Works - alternative syntax is a bit easier to read, but slightly less efficient
-      return [].map.call(this.data, n => -n);
     }
+  },
+  constructed() {
+    // The async helper `map` receives the whole array each time it changes
+    return this.data.map!(values => values.join(', '));
   }
 });
 
-const ch = Chart();
-ch.data = { values: [10,4,7,2] }; // Causes the chart to redraw since it's consuming this.data
-
-const ch2 = Chart({ data: { values: [9.11.4.7] }}); // Creates a chart with default data for the iterable
+const ch = Chart({ data: [9, 11, 4, 7] }); // Creates a chart with initial data
+ch.attributes = { data: [10, 4, 7, 2] };   // Causes the chart to redraw, since it's consuming this.data
 ```
 
 Note, you get proxied Array members like `length` for free:
 
-```typescript
+```javascript
   ch.data.length.consume(n => console.log("Data length", n));
-  ch.data.push(12); // Causes the above to to yield and output "Data length: 3"
+  ch.data.push(12); // Causes the above to to yield and output "Data length: 5"
+```
+
+In TypeScript, `length` isn't typed as iterable. Map the array instead: `ch.data.map!(d => d.length)`.
+
+#### Assigning an array to an iterable array property in TypeScript
+
+At runtime, `ch.data = [1, 2, 3]` works. TypeScript, however, reports it as an error (TS2322), because a property can't have a different type for reading and for assigning when its name isn't known in advance. When it's read, `ch.data` has the async helpers, including a `map` that clashes with the array's `map`, so a plain array isn't assignable to it. This is also true of an array nested in an iterable object, such as `ch.state = { list: [...], n: 1 }`.
+
+Assign it through `attributes` instead, which has the same effect at runtime, and type-checks without a cast:
+
+```typescript
+ch.attributes = { data: values };                // ✅ type-checks
+ch.attributes = { state: { list: ['a'], n: 1 } }; // ✅ arrays nested in an iterable object, too
+ch.data = values;                                // ❌ TS2322 (although it works at runtime)
+ch.data = values as typeof ch.data;              // ✅ or cast the value
 ```
 
 #### iterable 'async helpers' need a tweak to pass TypeScript type-checking
-Finally, due to a limitation of TypeScript, although iterable properties are _always_ created with [helpers](./iterators.md), so you can `map`, `filter` and `merge` (they are built `multi`, so you never need to do this), they appear in the type declarations as optional. Without this, TypeScript will conplain that expressions like `elt.numIter = 10` aren't valid, as `elt.numIter` would require a defintion of `map`, `[Symbol.asyncIterator]`, etc.
+Finally, due to a limitation of TypeScript, although iterable properties are _always_ created with [helpers](./iterators.md), so you can `map`, `filter` and `merge` (they are built `multi`, so you never need to do this), they appear in the type declarations as optional. Without this, TypeScript will complain that expressions like `elt.numIter = 10` aren't valid, as `elt.numIter` would require a definition of `map`, `[Symbol.asyncIterator]`, etc.
 
 To avoid this issue in TypeScript, follow the helper with a [`!`](https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#non-null-assertion-operator-postfix-) to tell TypeScript that the helper really is present, since it always is:
 ```typescript
