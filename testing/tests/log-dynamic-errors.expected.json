@@ -1,0 +1,9 @@
+[
+  [1,"logDynamicErrors",null,"child","<!--Error: the stream failed-->","attr","ok","<!--Error: the stream failed-->"],
+  [2,"reports",0],
+  [3,"logDynamicErrors",true,"child","<!--Error: the stream failed-->","attr","ok","<!--Error: the stream failed-->"],
+  [4,"reports",3],
+  [5,"\\(AI-UI\\)","Exception in promised attribute 'title'","the promise failed","promised"],
+  [6,"\\(AI-UI\\)","Dynamic content termination","the stream failed","child"],
+  [7,"\\(AI-UI\\)","Dynamic attribute termination 'title'","the stream failed","attr"]
+]

@@ -12,12 +12,16 @@ export interface TagFunctionOptions<OtherMembers extends Record<string | symbol,
     ErrorTag?: TagCreatorFunction<Element & {
         error: any;
     }>;
-    /** How values assigned to `iterable` properties are held until a consumer reads them. See guide/prototype.md */
+    /** How values assigned to `iterable` properties are held until a consumer reads them. Default: 'latest'. See guide/prototype.md */
     iterableBacklog?: IterableBacklog;
-    /** Share one DOM removal tracker (and MutationObserver) with every other tag() call for the same document that also sets this option. See guide/api-reference.md */
+    /** Share one DOM removal tracker (and MutationObserver) with every other tag() call for the same document that also sets this option. Default: true. See guide/api-reference.md */
     sharedRemovalTracking?: boolean;
-    /** When DEBUG is off, terminate the source of dynamic content removed from the DOM with a single shared Error, rather than creating one each time. See guide/api-reference.md */
+    /** When DEBUG is off, terminate the source of dynamic content removed from the DOM with a single shared Error, rather than creating one each time. Default: true. See guide/api-reference.md */
     sharedRemovalError?: boolean;
+    /** Report errors that end dynamic content (children and attributes) with console.error, even when DEBUG is off. Default: false. See guide/api-reference.md */
+    logDynamicErrors?: boolean;
+    /** Assigning a value, promise or stream to an attribute or iterable property stops any stream (or promise) assigned to it earlier, so the most recent assignment wins. Default: true. See guide/api-reference.md */
+    latestAssignmentWins?: boolean;
     /** @deprecated - legacy support */
     enableOnRemovedFromDOM?: boolean;
 }

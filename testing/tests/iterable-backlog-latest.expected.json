@@ -3,5 +3,6 @@
   [2,"in flight","5,end"],
   [3,"late consumer","10,11,12"],
   [4,"tag option latest","5"],
-  [5,"tag option default","0,1,2,3,4,5"]
+  [5,"tag option default","0,1,2,3,4,5"],
+  [6,"tag option unspecified","5"]
 ]

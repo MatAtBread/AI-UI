@@ -53,9 +53,18 @@ async function collect(src: any, last: unknown) {
   for (let i = 1; i <= 5; i++) l.n = i;
   console.log('tag option latest', (await collect(l.n, 5)).join(','));
 
-  const { div: div2 } = tag();
+  const { div: div2 } = tag({ iterableBacklog: 'distinct' });
   const Distinct = div2.extended({ iterable: { n: 0 } });
   const d = Distinct();
   for (let i = 1; i <= 5; i++) d.n = i;
   console.log('tag option default', (await collect(d.n, 5)).join(','));
+}
+
+// When not specified, tag() uses 'latest'
+{
+  const { div } = tag();
+  const Default = div.extended({ iterable: { n: 0 } });
+  const d = Default();
+  for (let i = 1; i <= 5; i++) d.n = i;
+  console.log('tag option unspecified', (await collect(d.n, 5)).join(','));
 }

@@ -3,6 +3,7 @@ import { Ignore, asyncIterator, defineIterableProperty, isAsyncIter } from './it
 import type { IterableBacklog } from './iterators.js';
 import { WhenParameters, WhenReturn, when } from './when.js';
 import { DEBUG, console, timeOutWarn } from './debug.js';
+import { type Feed, asFeed, currentFeed, endFeed, isFeeding, startFeed, stopFeed } from './feeds.js';
 import { isNode, isElement, isHTMLElement } from './dom.js';
 import type { ChildTags, Constructed, Instance, Overrides, TagCreationOptions, TagCreator, TagCreatorFunction, ExtendTagFunctionInstance, ExtendTagFunction } from './tags.js';
 import { callStackSymbol } from './tags.js';
@@ -97,15 +98,27 @@ export interface TagFunctionOptions<OtherMembers extends Record<string | symbol,
   commonProperties?: (OtherMembers & ThisType<Element & PoElementMethods & OtherMembers>) | undefined
   document?: Document
   ErrorTag?: TagCreatorFunction<Element & { error: any }>
-  /** How values assigned to `iterable` properties are held until a consumer reads them. See guide/prototype.md */
+  /** How values assigned to `iterable` properties are held until a consumer reads them. Default: 'latest'. See guide/prototype.md */
   iterableBacklog?: IterableBacklog
-  /** Share one DOM removal tracker (and MutationObserver) with every other tag() call for the same document that also sets this option. See guide/api-reference.md */
+  /** Share one DOM removal tracker (and MutationObserver) with every other tag() call for the same document that also sets this option. Default: true. See guide/api-reference.md */
   sharedRemovalTracking?: boolean
-  /** When DEBUG is off, terminate the source of dynamic content removed from the DOM with a single shared Error, rather than creating one each time. See guide/api-reference.md */
+  /** When DEBUG is off, terminate the source of dynamic content removed from the DOM with a single shared Error, rather than creating one each time. Default: true. See guide/api-reference.md */
   sharedRemovalError?: boolean
+  /** Report errors that end dynamic content (children and attributes) with console.error, even when DEBUG is off. Default: false. See guide/api-reference.md */
+  logDynamicErrors?: boolean
+  /** Assigning a value, promise or stream to an attribute or iterable property stops any stream (or promise) assigned to it earlier, so the most recent assignment wins. Default: true. See guide/api-reference.md */
+  latestAssignmentWins?: boolean
   /** @deprecated - legacy support */
   enableOnRemovedFromDOM?: boolean
 }
+
+/* The values used for options not specified when tag() is called. A specified value always overrides these. See guide/api-reference.md */
+const defaultTagFunctionOptions = Object.freeze({
+  iterableBacklog: 'latest',
+  sharedRemovalTracking: true,
+  sharedRemovalError: true,
+  latestAssignmentWins: true
+} as const satisfies Partial<TagFunctionOptions>);
 
 /* Members applied to EVERY tag created, even base tags */
 interface PoElementMethods {
@@ -219,17 +232,35 @@ export const tag = <TagLoader>function <Tags extends string,
     tag(namespace | null, tags[])                   [string | null, string[]]
     tag(namespace | null, tags[], commonProperties) [string | null, string[], object]
   */
-  const [nameSpace, tags, options] = (typeof _1 === 'string') || _1 === null
+  const [nameSpace, tags, specifiedOptions] = (typeof _1 === 'string') || _1 === null
     ? [_1, _2 as Tags[], _3 as TagFunctionOptions<Q> | undefined]
     : Array.isArray(_1)
       ? [null, _1 as Tags[], _2 as TagFunctionOptions<Q> | undefined]
       : [null, standandTags, _1 as TagFunctionOptions<Q> | undefined];
 
+  /* Apply the defaults for any option that isn't specified (or is specified as undefined) */
+  const options: TagFunctionOptions<Q> = { ...specifiedOptions };
+  for (const k in defaultTagFunctionOptions) {
+    const key = k as keyof typeof defaultTagFunctionOptions;
+    if (options[key] === undefined)
+      (options as any)[key] = defaultTagFunctionOptions[key];
+  }
+
   const commonProperties = options?.commonProperties;
+  const latestAssignmentWins = Boolean(options?.latestAssignmentWins);
   const thisDoc = options?.document ?? globalThis.document;
   const isTestEnv = thisDoc.documentURI === 'about:testing';
   const DynamicElementError = options?.ErrorTag || function DyamicElementError({ error }: { error: Error | IteratorResult<Error> }) {
     return thisDoc.createComment(error instanceof Error ? error.toString() : 'Error:\n' + JSON.stringify(error, null, 2));
+  }
+
+  /* Report an error that has ended dynamic content: always if the logDynamicErrors option is set (#66), otherwise only
+    if DEBUG is on. `where` is the element affected (or the nodes, if they are not in an element) */
+  function reportDynamicError(message: string, error: unknown, where: Node | Node[], ...debugInfo: string[]) {
+    if (options?.logDynamicErrors)
+      globalThis.console.error('(AI-UI)', message, error, where, ...(DEBUG ? debugInfo : []));
+    else
+      console.warn(message, error, Array.isArray(where) ? where.map(logNode).join('\n') : logNode(where), ...debugInfo);
   }
 
   const removedNodes = options?.sharedRemovalTracking ? sharedMutationTracker(thisDoc) : mutationTracker(thisDoc);
@@ -374,6 +405,18 @@ export const tag = <TagLoader>function <Tags extends string,
   if (commonProperties)
     deepDefine(tagPrototypes, commonProperties);
 
+  /* The nodes for `c`, built as the content of the dynamic child `region` (if any), so any dynamic children within
+    them are nested in it (#65) */
+  function nodesWithin(region: DynamicRegion | undefined, c: ChildTags): ChildNode[] {
+    const outer = enclosingRegion;
+    enclosingRegion = region;
+    try {
+      return [...nodes(c)];
+    } finally {
+      enclosingRegion = outer;
+    }
+  }
+
   function *nodes(...childTags: ChildTags[]): IterableIterator<ChildNode, void, unknown> {
     function notViableTag(c: ChildTags) {
       return (c === undefined || c === null || c === Ignore)
@@ -385,10 +428,11 @@ export const tag = <TagLoader>function <Tags extends string,
 
       if (isPromiseLike(c)) {
         let g: ChildNode[] | undefined = [DomPromiseContainer()];
+        const enclosing = enclosingRegion;
         c.then(replacement => {
           const old = g;
           if (old) {
-            g = [...nodes(replacement)];
+            g = nodesWithin(enclosing, replacement);
             removedNodes.onRemoval(g, trackNodes, ()=> { g = undefined });
             for (let i=0; i < old.length; i++) {
               if (i === 0)
@@ -396,6 +440,7 @@ export const tag = <TagLoader>function <Tags extends string,
               else
               old[i].remove();
             }
+            enclosing?.replaced(old, g);
           }
         });
 
@@ -453,15 +498,30 @@ export const tag = <TagLoader>function <Tags extends string,
 
         // It's possible that this async iterator is a boxed object that also holds a value
         const unboxed = c.valueOf();
-        const replacement = {
-          nodes: ((unboxed === c) ? [] : [...nodes(unboxed as ChildTags)]) as ChildNode[] | undefined,
+        const enclosing = enclosingRegion;
+        // `replacement` is also the key for this dynamic child's removal handlers, so it doesn't replace those of
+        // any other dynamic child showing the same nodes, such as the one it's nested in (#65)
+        const replacement: DynamicRegion & Iterable<ChildNode> = {
+          nodes: null,
+          // A dynamic child nested in this one has replaced some of the nodes this one shows (#65)
+          replaced(old: ChildNode[], now: ChildNode[]) {
+            if (!this.nodes) return;
+            const was = new Set(old);
+            const i = this.nodes.findIndex(e => was.has(e));
+            if (i < 0) return;
+            removedNodes.onRemoval(old, replacement);
+            this.nodes = [...this.nodes.slice(0, i), ...now, ...this.nodes.slice(i).filter(e => !was.has(e))];
+            removedNodes.onRemoval(now, replacement, terminateSource);
+            enclosing?.replaced(old, now);
+          },
           [Symbol.iterator]() {
             return this.nodes?.[Symbol.iterator]() ?? ({ next() { return { done: true as const, value: undefined } } } as Iterator<ChildNode>)
           }
         };
-        if (!replacement.nodes!.length)
+        replacement.nodes = (unboxed === c) ? [] : nodesWithin(replacement, unboxed as ChildTags);
+        if (!replacement.nodes.length)
           replacement.nodes = [DomPromiseContainer()];
-        removedNodes.onRemoval(replacement.nodes!,trackNodes,terminateSource);
+        removedNodes.onRemoval(replacement.nodes, replacement, terminateSource);
 
         // DEBUG support
         const debugUnmounted = DEBUG
@@ -491,12 +551,13 @@ export const tag = <TagLoader>function <Tags extends string,
 
               if (!terminateSource(!n.length)) {
                 debugUnmounted?.();
-                removedNodes.onRemoval(replacement.nodes, trackNodes);
+                const old = replacement.nodes;
+                removedNodes.onRemoval(old, replacement);
 
-                replacement.nodes = [...nodes(unbox(es.value))];
+                replacement.nodes = nodesWithin(replacement, unbox(es.value));
                 if (!replacement.nodes.length)
                   replacement.nodes = [DomPromiseContainer()];
-                removedNodes.onRemoval(replacement.nodes, trackNodes,terminateSource);
+                removedNodes.onRemoval(replacement.nodes, replacement, terminateSource);
 
                 const retained = n.length > 1 ? new Set(replacement.nodes) : undefined;
                 for (let i=0; i<n.length; i++) {
@@ -506,17 +567,25 @@ export const tag = <TagLoader>function <Tags extends string,
                     n[i].remove();
                   removedNodes.add(n[i]);
                 }
+                enclosing?.replaced(old, replacement.nodes);
 
                 step();
               }
             }
           }).catch((errorValue: any) => {
+            const error = errorValue?.value ?? errorValue;
             const n = replacement.nodes?.filter(n => Boolean(n?.parentNode));
             if (n?.length) {
-              n[0].replaceWith(DynamicElementError({ error: errorValue?.value ?? errorValue }));
+              reportDynamicError("Dynamic content termination", error, n[0].parentNode ?? n, insertionStack);
+              const errorNode = DynamicElementError({ error });
+              n[0].replaceWith(errorNode);
               n.slice(1).forEach(e => e?.remove());
+              enclosing?.replaced(replacement.nodes!, [errorNode]);
             }
-            else console.warn("Can't report error", errorValue, replacement.nodes?.map(logNode));
+            else if (replacement.nodes)
+              reportDynamicError("Dynamic content termination (not shown, as it is not in the document)", error, replacement.nodes, insertionStack);
+            else // Already stopped, as it was removed from the document
+              console.warn("Can't report error", errorValue);
             replacement.nodes = null!;
             ap = null!;
           });
@@ -650,6 +719,12 @@ export const tag = <TagLoader>function <Tags extends string,
               d[k] = v;
           }
 
+        // With the latestAssignmentWins option, a value assigned to d[k] (other than by the stream feeding it) stops
+        // any stream (or promise) feeding it (#64)
+        const assigned = latestAssignmentWins
+          ? (k: string) => { if (!isFeeding()) stopFeed(d, k) }
+          : undefined;
+
         for (const [k, srcDesc] of sourceEntries) {
           try {
             if ('value' in srcDesc) {
@@ -657,7 +732,18 @@ export const tag = <TagLoader>function <Tags extends string,
               if (isAsyncIter<unknown>(value)) {
                 assignIterable(value, k);
               } else if (isPromiseLike(value)) {
+                let feed: Feed | undefined;
+                if (latestAssignmentWins && !isFeeding()) {
+                  feed = { source: value, stop() { feed = undefined } };
+                  startFeed(d, k, feed);
+                }
+                const isPromised = Boolean(feed);
                 value.then(v => {
+                  if (isPromised) {
+                    // Another value has been assigned since this promise was
+                    if (!feed) return;
+                    endFeed(d, k, feed);
+                  }
                   if (!removedNodes.has(base)) {
                     if (v && typeof v === 'object') {
                       // Special case: this promise resolved to an async iterator
@@ -671,8 +757,9 @@ export const tag = <TagLoader>function <Tags extends string,
                         set(k, v);
                     }
                   }
-                }, error => console.log(`Exception in promised attribute '${k}'`, error, logNode(d)));
+                }, error => reportDynamicError(`Exception in promised attribute '${k}'`, error, base));
               } else if (!isAsyncIter<unknown>(value)) {
+                assigned?.(k);
                 // This has a real value, which might be an object
                 if (value && typeof value === 'object' && !isPromiseLike(value))
                   assignObject(value, k);
@@ -692,14 +779,41 @@ export const tag = <TagLoader>function <Tags extends string,
         }
 
         function assignIterable(iter: AsyncIterable<unknown> | AsyncIterator<unknown, any, undefined>, k: string) {
-          let ap = asyncIterator(iter);
+          let feed: Feed | undefined;
+          if (latestAssignmentWins && !isFeeding()) {
+            // This stream is already feeding d[k], so there's nothing to do
+            if (currentFeed(d, k)?.source === iter) return;
+            feed = { source: iter, stop() { stop() } };
+            startFeed(d, k, feed);
+          }
+
+          let ap: AsyncIterator<unknown> | null = asyncIterator(iter);
+          // Each stream has its own removal handler, so another stream assigned to the same key doesn't replace it
+          const removalKey = {};
+          // The stream has finished, or been stopped
+          const finished = () => {
+            ap = null;
+            removedNodes.onRemoval([base], removalKey);
+            if (feed) endFeed(d, k, feed);
+          }
+          // Stop the stream, as another value has been assigned to d[k] (#64)
+          const stop = () => {
+            const it = ap;
+            if (it) {
+              finished();
+              it.return?.();
+            }
+          }
           // DEBUG support
           let createdAt = Date.now() + timeOutWarn;
           const createdBy = DEBUG && new Error("Created by").stack;
 
           let mounted = false;
           const update = (es: IteratorResult<unknown>) => {
-            if (!es.done) {
+            if (!ap) return; // Stopped
+            if (es.done) {
+              finished();
+            } else {
               mounted = mounted || base.isConnected;
               // If we have been mounted before, but aren't now, remove the consumer
               if (removedNodes.has(base)) {
@@ -710,6 +824,8 @@ export const tag = <TagLoader>function <Tags extends string,
               }
 
               const value = unbox(es.value);
+              // These assignments are made by the stream, so don't stop it (#64)
+              asFeed(() => {
               if (typeof value === 'object' && value !== null) {
                 /*
               THIS IS JUST A HACK: `style` has to be set member by member, eg:
@@ -733,18 +849,21 @@ export const tag = <TagLoader>function <Tags extends string,
                 if (value !== undefined)
                   set(k, value);
               }
+              });
 
               if (DEBUG && !mounted && createdAt < Date.now()) {
                 createdAt = Number.MAX_SAFE_INTEGER;
                 console.warn(`Element with async attribute '${k}' not mounted after ${timeOutWarn/1000} seconds. If it is never mounted, it will leak.\nElement contains: ${logNode(base)}\n${createdBy}`);
               }
 
-              ap.next().then(update).catch(error);
+              ap?.next().then(update).catch(error);
             }
           }
           const error = (errorValue: any) => {
+            if (!ap) return; // Stopped
+            finished();
             if (errorValue) {
-              console.warn("Dynamic attribute termination", errorValue, k, logNode(d), createdBy, logNode(base));
+              reportDynamicError(`Dynamic attribute termination '${k}'`, errorValue, base, createdBy || '');
               base.appendChild(DynamicElementError({ error: errorValue }));
             }
           }
@@ -754,7 +873,7 @@ export const tag = <TagLoader>function <Tags extends string,
             update({ done: false, value: unboxed });
           else
             ap.next().then(update).catch(error);
-          removedNodes.onRemoval([base], k, () =>  { ap.return?.(); (ap as any) = null; });
+          if (ap) removedNodes.onRemoval([base], removalKey, stop);
         }
 
         function assignObject(value: any, k: string) {
@@ -855,7 +974,7 @@ export const tag = <TagLoader>function <Tags extends string,
           console.log(`Ignoring attempt to re-define iterable property "${k}" as it could already have consumers`);
           reAssign.add(k);
         } else {
-          defineIterableProperty(e, k, tagDefinition.iterable![k as keyof typeof tagDefinition.iterable], options?.iterableBacklog)
+          defineIterableProperty(e, k, tagDefinition.iterable![k as keyof typeof tagDefinition.iterable], options?.iterableBacklog, latestAssignmentWins)
         }
       });
       if (combinedAttrs[callStackSymbol] === newCallStack) {
@@ -886,8 +1005,9 @@ export const tag = <TagLoader>function <Tags extends string,
             }
           }
         }
+        // These aren't new assignments, so they don't stop a stream assigned in constructed() (#64)
         if (hasInitialValues)
-          Object.assign(e, combinedInitialIterableValues);
+          asFeed(() => Object.assign(e, combinedInitialIterableValues));
       }
       return e;
     }
@@ -1052,15 +1172,28 @@ export const tag = <TagLoader>function <Tags extends string,
   return baseTagCreators;
 }
 
-/* Passed to the source of dynamic content when it is removed from the DOM, if TagFunctionOptions.sharedRemovalError is set */
+/* A dynamic child (an async iterable used as a child) and the nodes it currently shows. When the value of one dynamic
+  child contains another (directly, or once a promise resolves), the inner one is nested in the outer one, and tells it
+  when it replaces its nodes, as they are also part of what the outer one shows (#65) */
+interface DynamicRegion {
+  nodes: ChildNode[] | null;
+  replaced(old: ChildNode[], now: ChildNode[]): void;
+}
+/* The dynamic child whose nodes are being built, if any */
+let enclosingRegion: DynamicRegion | undefined;
+
+/* Passed to the source of dynamic content when it is removed from the DOM, if TagFunctionOptions.sharedRemovalError is true (the default) */
 const sharedRemovalError = Object.freeze(new Error("Element(s) have been removed from the document"));
 
 /* DOM node removal logic */
+/* Identifies a removal handler for a node. Each dynamic child uses an object (itself), so that it doesn't replace the
+  handler of another dynamic child showing the same node */
+type RemovalKey = symbol | string | object;
 type PickByType<T, Value> = {
   [P in keyof T as T[P] extends Value | undefined ? P : never]: T[P]
 }
 
-/* One tracker per document, shared by the tag() calls that set TagFunctionOptions.sharedRemovalTracking */
+/* One tracker per document, shared by the tag() calls with TagFunctionOptions.sharedRemovalTracking true (the default) */
 const sharedMutationTrackers = new WeakMap<Node, ReturnType<typeof mutationTracker>>();
 function sharedMutationTracker(root: Node) {
   let tracker = sharedMutationTrackers.get(root);
@@ -1071,7 +1204,7 @@ function sharedMutationTracker(root: Node) {
 
 function mutationTracker(root: Node) {
   const tracked = new WeakSet<Node>();
-  const removals: WeakMap<Node, Map<Symbol | string, (this: Node)=>void>> = new WeakMap();
+  const removals: WeakMap<Node, Map<RemovalKey, (this: Node)=>void>> = new WeakMap();
   function walk(nodes: NodeList) {
     for (const node of nodes) {
       // In case it's be re-added/moved
@@ -1103,13 +1236,13 @@ function mutationTracker(root: Node) {
       : true;
     },
     add(e:Node) { return tracked.add(e) },
-    getRemovalHandler(e: Node, name: Symbol) {
+    getRemovalHandler(e: Node, name: RemovalKey) {
       return removals.get(e)?.get(name);
     },
-    onRemoval(e: Node[], name: Symbol | string, handler?: (this: Node)=>void) {
+    onRemoval(e: Node[], name: RemovalKey, handler?: (this: Node)=>void) {
       if (handler) {
         e.forEach(e => {
-          const map = removals.get(e) ?? new Map<Symbol | string, ()=>void>();
+          const map = removals.get(e) ?? new Map<RemovalKey, ()=>void>();
           removals.set(e, map);
           map.set(name, handler);
         });

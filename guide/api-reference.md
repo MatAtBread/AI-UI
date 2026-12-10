@@ -16,18 +16,38 @@ All the parameters are optional, but must be supplied in order. The default name
 
 The return value is an object containing named tag creator functions that create and return the required tags. The type definitions attempt to validate the parameters where possible (ie. it is a type error to create an HTML tag function for an unknown node name, or reference the returned tag function if it was not specified by the 'tags' parameter).
 
+### tag options: defaults
+An option that isn't specified (or is `undefined`) takes its default value. A value you specify always overrides the default. Since 0.20.2, the defaults are:
+
+| Option | Default | Before 0.20.2 |
+|---|---|---|
+| [`iterableBacklog`](#tag-options-iterablebacklog) | `'latest'` | `'distinct'` |
+| [`sharedRemovalTracking`](#tag-options-sharedremovaltracking) | `true` | `false` |
+| [`sharedRemovalError`](#tag-options-sharedremovalerror) | `true` | `false` |
+| [`latestAssignmentWins`](#tag-options-latestassignmentwins) | `true` | (not available) |
+| [`logDynamicErrors`](#tag-options-logdynamicerrors) | `false` | (not available) |
+
+To keep the behaviour of earlier versions, specify the earlier values:
+```javascript
+const { div } = tag({
+  iterableBacklog: 'distinct',
+  sharedRemovalTracking: false,
+  sharedRemovalError: false,
+  latestAssignmentWins: false
+});
+```
+
 ### tag options: iterableBacklog
 ```typescript
 tag({ iterableBacklog?: 'distinct' | 'latest' })
 ```
-Sets how values assigned to `iterable` properties are held while no consumer is waiting for them, for every extended tag derived from the tag functions returned by this call to `tag()`. The default, `'distinct'`, holds every distinct value assigned, so a consumer that starts later receives each of them in turn. `'latest'` holds only the most recent value, so a consumer that starts later receives the current value. See [Values assigned before they are consumed](./prototype.md#values-assigned-before-they-are-consumed).
+Sets how values assigned to `iterable` properties are held while no consumer is waiting for them, for every extended tag derived from the tag functions returned by this call to `tag()`. The default, `'latest'`, holds only the most recent value, so a consumer that starts later receives the current value. `'distinct'` holds every distinct value assigned, so a consumer that starts later receives each of them in turn. See [Values assigned before they are consumed](./prototype.md#values-assigned-before-they-are-consumed).
 
 ### tag options: sharedRemovalTracking
 ```typescript
 tag({ sharedRemovalTracking?: boolean })
 ```
-AI-UI tracks when the nodes it creates are removed from the document, so it can stop the async iterators that update them. By default, each call to `tag()` creates its own tracker, with a `MutationObserver` on the whole document that examines every removed node. If several modules each call `tag()`, every removal is examined once per call. When `sharedRemovalTracking` is `true`, all the calls to `tag()` for the same document that set it share one tracker. This only changes behaviour for nodes that are used by tag functions from more than one of these `tag()` calls:
-* If tag functions from different `tag()` calls attach the same kind of dynamic content to the same node, only the most recent is stopped when that node is removed.
+AI-UI tracks when the nodes it creates are removed from the document, so it can stop the async iterators that update them. When `sharedRemovalTracking` is `true` (the default), all the calls to `tag()` for the same document that don't set it to `false` share one tracker, with a `MutationObserver` on the whole document that examines every removed node. When it is `false`, that call to `tag()` creates its own tracker, so if several modules each call `tag()` with `false`, every removal is examined once per call. Sharing only changes behaviour for nodes that are used by tag functions from more than one of the sharing `tag()` calls:
 * A node that one `tag()` call has seen removed is treated as removed by the others.
 * The order in which the stopped iterators are notified can differ.
 
@@ -35,7 +55,38 @@ AI-UI tracks when the nodes it creates are removed from the document, so it can 
 ```typescript
 tag({ sharedRemovalError?: boolean })
 ```
-When dynamic content is removed from the document, AI-UI stops the async iterator that generated it by calling its `return()` with an `Error`. By default, a new `Error` is created each time, which captures a stack trace. When `sharedRemovalError` is `true` (and debugging is not enabled with `globalThis.DEBUG`), the same frozen `Error`, with the message "Element(s) have been removed from the document", is passed every time. This is only visible to an async iterator that implements `return()` itself and examines its argument.
+When dynamic content is removed from the document, AI-UI stops the async iterator that generated it by calling its `return()` with an `Error`. When `sharedRemovalError` is `true` (the default) and debugging is not enabled with `globalThis.DEBUG`, the same frozen `Error`, with the message "Element(s) have been removed from the document", is passed every time. When it is `false` (or debugging is enabled), a new `Error` is created each time, which captures a stack trace and lists the removed nodes. This is only visible to an async iterator that implements `return()` itself and examines its argument.
+
+### tag options: latestAssignmentWins
+```typescript
+tag({ latestAssignmentWins?: boolean })
+```
+Sets what happens when something is assigned to an attribute or iterable property that a stream (an async iterable) or a promise is already assigning values to. By default (`true`), the most recent assignment wins. With `false` (the only behaviour before 0.20.2), the earlier stream keeps running:
+
+| Earlier assignment | Later assignment | `latestAssignmentWins: false` | `latestAssignmentWins: true` (default) |
+|---|---|---|---|
+| `el.attributes = { p: A }` | `el.attributes = { p: B }` | A and B both set `p`, in turn, until both end | A is stopped |
+| `el.attributes = { p: A }` | `el.attributes = { p: 'X' }` | A overwrites `'X'` with its next value | A is stopped |
+| `el.p = A` (iterable property) | `el.p = B` | A is stopped | A is stopped |
+| `el.p = A` or `el.attributes = { p: A }` (iterable property) | `el.p = 'X'` | A overwrites `'X'` with its next value | A is stopped |
+
+When `latestAssignmentWins` is `true`, the most recent assignment always wins: assigning a value, a promise or a stream to an attribute or iterable property stops any stream assigned to it earlier (by calling its `return()`), and a promise assigned earlier is ignored when it resolves. Assigning the same stream again leaves it running. Values assigned by a stream itself, and the initial values of iterable properties, don't stop anything.
+
+This makes "show whichever stream is current" a single assignment, for example a status that follows the most recent of several streaming answers:
+```javascript
+const { div } = tag();   // latestAssignmentWins is true by default
+...
+  this.attributes = { status: answer.state.map!(s => s.status) };   // Stops the previous answer's status stream
+```
+It applies to the elements created by the tag functions returned by this call to `tag()`, and the extended tags derived from them. Assigning directly to a property that isn't an iterable property (for example, `el.title = 'X'`) can't be detected, so doesn't stop a stream assigning `title`; use `el.attributes = { title: 'X' }`.
+
+Whatever this option is set to, every stream assigned to an attribute is stopped when the element is removed from the document.
+
+### tag options: logDynamicErrors
+```typescript
+tag({ logDynamicErrors?: boolean })
+```
+When an async iterable (or promise) used as a child or attribute throws (or rejects), AI-UI stops updating it, and shows the error with the `ErrorTag` option (a comment by default), in place of a child's content or appended to the element for an attribute. By default, the error is only logged when debugging is enabled with `globalThis.DEBUG` (which must be set before AI-UI is imported). When `logDynamicErrors` is `true`, the error is always reported with `console.error`, with the element affected.
 
 ### tag.nodes
 ```typescript

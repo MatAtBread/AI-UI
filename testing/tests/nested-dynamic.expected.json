@@ -1,0 +1,20 @@
+[
+  [1,"two levels, first","1b"],
+  [2,"returned","inner1"],
+  [3,"two levels, second","2b"],
+  [4,"returned","inner2"],
+  [5,"returned","outer"],
+  [6,"three levels","\\[\\]"],
+  [7,"three levels","\\[c2\\]"],
+  [8,"returned","c"],
+  [9,"three levels","\\[b2\\]"],
+  [10,"returned","b"],
+  [11,"returned","a"],
+  [12,"promised","p2"],
+  [13,"returned","promised"],
+  [14,"promised","done"],
+  [15,"returned","outer"],
+  [16,"error","<!--Error: nested failure-->"],
+  [17,"error","recovered"],
+  [18,"returned","outer"]
+]

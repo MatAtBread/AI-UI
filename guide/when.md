@@ -17,7 +17,7 @@ elt.when('change').consume(event => console.log(event));
 // This is essentially equivalent to
 elt.addEventListener('change', event => console.log(event));
 ```
-Unlike the basic DOM event model, the iterator can be instantiated multiple times and have multiple consumers, and it self-manages its own termination, for example when it is removed from the DOM or the consumer throws and exception.
+The result of `when` is shared, like an iterable property: it can be consumed in several places, and every consumer gets every event. This is true whatever the parameters are, including several events, `'@ready'`, `'@start'`, promises and async iterables. The result also manages its own termination, for example when its element is removed from the DOM, or a consumer throws an exception. Events stop being observed when the last consumer stops.
 
 `elt.when` accepts a variable argument list, and the events will be merged:
 ```typescript
@@ -122,6 +122,9 @@ The return value of `when` is an async iterator that is the merged result of all
 ```typescript
   elt.when('change')(e => e.type)
 ```
+
+A chain built on a `when` result, such as `elt.when('change')(e => e.type)`, is a new, single iteration, like an async generator. If you store one in a variable or property to consume it in more than one place, end the chain with [`.multi()`](./iterators.md#multi).
+
 It is very common to actually ignore the event or parameter yielded by `when`, and directly address the elements:
 ```typescript
   elt.when('change:#searchText')(_ => this.ids.searchText.value).consume(t => console.log("Search for "+t));

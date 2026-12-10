@@ -1,5 +1,6 @@
 import { DEBUG, console } from "./debug.js"
 import { DeferredPromise, deferred, isObjectLike, isPromiseLike } from "./deferred.js"
+import { isFeeding, startFeed, stopFeed, endFeed } from "./feeds.js"
 
 /* IterableProperties can't be correctly typed in TS right now, either the declaration
   works for retrieval (the getter), or it works for assignments (the setter), but there's
@@ -289,7 +290,7 @@ declare global {
 */
 
 const _proxiedAsyncIterator = Symbol('_proxiedAsyncIterator');
-export function defineIterableProperty<T extends object, const N extends string | symbol, V extends IterablePropertyValue>(obj: T, name: N, v: V, backlog: IterableBacklog = 'distinct'): T & IterableProperties<{ [k in N]: V }> {
+export function defineIterableProperty<T extends object, const N extends string | symbol, V extends IterablePropertyValue>(obj: T, name: N, v: V, backlog: IterableBacklog = 'distinct', latestAssignmentWins = false): T & IterableProperties<{ [k in N]: V }> {
   // The queue of assigned values, and the multi-consumer iterable that reads it. We don't create these until
   // a value is assigned or a consumer starts iterating. When the last consumer leaves, `multi` closes the queue
   // to release it, so we create a new pair for the next assignment or consumer.
@@ -336,6 +337,10 @@ export function defineIterableProperty<T extends object, const N extends string 
             return;
 
           piped = v as AsyncIterable<V>;
+          // With latestAssignmentWins (#64), this also stops a stream assigned to this property as an attribute
+          // (unless it's a value from that stream)
+          const feed = latestAssignmentWins && !isFeeding() ? { source: v, stop() { if (piped === v) piped = undefined } } : undefined;
+          if (feed) startFeed(obj, name, feed);
           let stack = DEBUG ? new Error() : undefined;
           if (DEBUG)
             console.info(new Error(`Iterable "${name.toString()}" has been assigned to consume another iterator. Did you mean to declare it?`));
@@ -346,12 +351,18 @@ export function defineIterableProperty<T extends object, const N extends string 
             }
             push(y?.valueOf() as V)
           }).catch(ex => console.info(ex))
-            .finally(() => (v === piped) && (piped = undefined));
+            .finally(() => {
+              if (v === piped) piped = undefined;
+              if (feed) endFeed(obj, name, feed);
+            });
 
           // Early return as we're going to pipe values in later
           return;
         } else {
-          if (piped && DEBUG) {
+          if (latestAssignmentWins) {
+            // Stop any stream feeding this property, unless this value is from that stream (#64)
+            if (!isFeeding()) stopFeed(obj, name);
+          } else if (piped && DEBUG) {
             console.log(`Iterable "${name.toString()}" is already piped from another iterator, and might be overrwitten later`);
           }
           a = box(v, extras);
