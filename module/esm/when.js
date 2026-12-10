@@ -84,7 +84,9 @@ function parseWhenSelector(what) {
 function doThrow(message) {
     throw new Error(message);
 }
-function whenEvent(container, what) {
+function whenEvent(container, what, tracker, owner = container) {
+    // The event source ends when the observed element, or the element whose `when()` created it, is removed
+    const stopWith = owner === container ? [container] : [container, owner];
     const [{ includeChildren, selector }, eventName] = parseWhenSelector(what) ?? doThrow("Invalid WhenSelector: " + what);
     if (!eventObservations.has(container.ownerDocument))
         eventObservations.set(container.ownerDocument, new Map());
@@ -100,6 +102,7 @@ function whenEvent(container, what) {
     // The container's Set is looked up at the time, not captured here, as an empty Set may have been removed
     // and replaced in the meantime.
     const queue = queueIteratableIterator(() => {
+        tracker?.onRemoval(stopWith, details);
         const containerObservations = observations.get(container);
         if (containerObservations?.delete(details) && !containerObservations.size)
             observations.delete(container);
@@ -111,6 +114,15 @@ function whenEvent(container, what) {
         includeChildren,
         selector
     };
+    // End the queue (and so its consumers) when the container is removed from the document, rather than when the next
+    // event of this type happens (#74)
+    if (tracker) {
+        if (stopWith.some(e => tracker.has(e))) {
+            queue.return?.();
+            return queue.multi();
+        }
+        tracker.onRemoval(stopWith, details, () => { queue.return?.(); });
+    }
     containerAndSelectorsMounted(container, selector ? [selector] : undefined)
         .then(_ => {
         // Don't start observing if the consumer(s) stopped while waiting for the container to be mounted
@@ -143,17 +155,86 @@ function isValidWhenSelector(what) {
 async function* once(p) {
     yield p;
 }
+/* Stop the iterations of `src` when the container is removed from the document, as dynamic content and attributes are.
+  An iteration that is waiting for its next value ends at once (`next()` resolves `{ done: true }`), and the source's
+  `return()` is called. A container that is never added to the document is never removed (#74) */
+function untilRemoved(src, container, tracker) {
+    return {
+        [Symbol.asyncIterator]() {
+            const it = src[Symbol.asyncIterator]();
+            if (tracker.has(container)) {
+                // Already removed: stop the source, which may be holding resources (eg: a subscription), and end
+                it.return?.();
+                return doneImmediately();
+            }
+            const removalKey = {};
+            // Set when the container is removed, or the consumer stops: a pending next() then resolves at once
+            let stopped = false;
+            let resolveStopped;
+            const whenStopped = new Promise(resolve => resolveStopped = resolve);
+            const stop = (value) => {
+                stopped = true;
+                tracker.onRemoval([container], removalKey);
+                resolveStopped({ done: true, value });
+            };
+            tracker.onRemoval([container], removalKey, () => {
+                if (!stopped) {
+                    stop();
+                    it.return?.();
+                }
+            });
+            return {
+                next(...args) {
+                    if (stopped)
+                        return Promise.resolve({ done: true, value: undefined });
+                    return Promise.race([it.next(...args), whenStopped]).then(r => {
+                        if (r.done)
+                            stop(r.value);
+                        return r;
+                    }, ex => {
+                        stop();
+                        throw ex;
+                    });
+                },
+                return(v) {
+                    if (stopped)
+                        return Promise.resolve({ done: true, value: v });
+                    stop(v);
+                    return it.return ? it.return(v) : Promise.resolve({ done: true, value: v });
+                },
+                throw(ex) {
+                    if (stopped)
+                        return Promise.reject(ex);
+                    stop();
+                    return it.throw ? it.throw(ex) : Promise.reject(ex);
+                }
+            };
+        }
+    };
+}
+/* The implementation of `elt.when(...)`: as `when(...)`, but the result stops when `elt` is removed from the document */
+export function whenUntilRemoved(tracker, container, ...sources) {
+    return whenImpl(container, sources, tracker);
+}
 export function when(container, ...sources) {
+    return whenImpl(container, sources);
+}
+function whenImpl(container, sources, tracker) {
+    // Share the root of the result. Unless it's already shared (an event source, which ends itself when the container
+    // is removed), wrap it first, so all its consumers stop when the container is removed (#74)
+    const share = (root, alreadyShared) => alreadyShared
+        ? iterableHelpers(root)
+        : iterableHelpers(tracker ? untilRemoved(root, container, tracker) : root).multi();
     if (!sources || sources.length === 0) {
-        return chainAsync(whenEvent(container, "change"));
+        return chainAsync(share(whenEvent(container, "change", tracker), true));
     }
     const iterators = sources.filter(what => typeof what !== 'string' || what[0] !== '@').map(what => typeof what === 'string'
-        ? whenEvent(container, what)
+        ? whenEvent(container, what, tracker)
         : isElement(what)
-            ? whenEvent(what, "change")
+            ? whenEvent(what, "change", tracker, container)
             : isPromiseLike(what)
                 ? once(what)
-                : what);
+                : what); // An iterable property is an AsyncIterable at runtime
     if (sources.includes('@start')) {
         // NB: use a flag, not by replacing `next`, as `for await` reads `next` only once (#57)
         let started = false;
@@ -206,7 +287,7 @@ export function when(container, ...sources) {
             }
         };
         // `ai` is a single iterator, so share it: every consumer gets every event (#67)
-        return chainAsync(iterableHelpers(ai).multi());
+        return chainAsync(share(ai));
     }
     // A `when()` result is shared at its root, like an iterable property: every consumer gets every event (#67).
     // A single event or element source (from `whenEvent`) is already shared. Anything else (a `merge()` of several
@@ -217,7 +298,7 @@ export function when(container, ...sources) {
         : iterators.length === 1
             ? iterators[0]
             : (doneImmediately());
-    return chainAsync(alreadyShared ? iterableHelpers(merged) : iterableHelpers(merged).multi());
+    return chainAsync(share(merged, alreadyShared));
 }
 function containerAndSelectorsMounted(container, selectors) {
     function containerIsInDOM() {

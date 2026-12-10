@@ -729,6 +729,9 @@ function multi() {
     }
     function done(v) {
         const result = { done: true, value: v?.value };
+        // The final consumer may have a next() waiting, which the source won't now settle, so end it here. This has no
+        // effect if `current` has already settled
+        current?.resolve(result);
         ai = mai = current = null;
         latest = undefined;
         return result;
@@ -762,7 +765,7 @@ function multi() {
                     consumers.delete(this);
                     if (consumers.size)
                         return Promise.resolve({ done: true, value: ex });
-                    return Promise.resolve(ai?.throw?.(ex) ?? ai?.return?.(ex)).then(done, done);
+                    return stopSource(() => ai?.throw?.(ex) ?? ai?.return?.(ex), ex);
                 },
                 return(v) {
                     // The consumer told us to return, so we need to terminate the source if we're the only one
@@ -771,11 +774,26 @@ function multi() {
                     consumers.delete(this);
                     if (consumers.size)
                         return Promise.resolve({ done: true, value: v });
-                    return Promise.resolve(ai?.return?.(v)).then(done, done);
+                    return stopSource(() => ai?.return?.(v), v);
                 }
             };
         }
     };
+    /* The final consumer has stopped, so stop the source, but don't wait for it. An async generator only settles
+      return() (and a pending next()) once whatever it's awaiting has resolved, which may be never. Before, the final
+      consumer's return(), and any next() it had waiting, waited for the source, so a `for await` over a multi() of a
+      stalled generator could hang at its `break` (#76) */
+    function stopSource(stop, v) {
+        try {
+            const stopping = stop();
+            if (isPromiseLike(stopping))
+                stopping.then(undefined, () => { });
+        }
+        catch (ex) {
+            // As before, an exception stopping the source isn't passed to the consumer
+        }
+        return Promise.resolve(done({ done: true, value: v }));
+    }
     return withHelpers(mai);
 }
 /* The helpers as plain functions that take the source as their first parameter, so they can be used with any async
