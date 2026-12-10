@@ -100,6 +100,8 @@ Merges all the specified iterables (or iterators) into one. Every `yield` for an
 this.iter.merge(anotherIter1(), anotherIter2()).consume()
 ```
 
+Like an async generator, a `merge()` result is a single iteration. To consume it in more than one place, end the chain with [`.multi()`](#multi).
+
 ## combine
 ```typescript
 type CombinedIterable = {
@@ -130,6 +132,8 @@ this.mouse.combine({ user: fetchUserAccount() }).consume(({
   _this, user
 }) => console.log(_this, user));
 ```
+
+Like an async generator, a `combine()` result is a single iteration. To consume it in more than one place, end the chain with [`.multi()`](#multi).
 
 Check [here](./iterators-usage.md) to see how these helpers are used in action.
 
@@ -260,26 +264,35 @@ Passes each yielded value to the specified function and returns on when the fina
 function multi<U>(this: AsyncIterable<U>): AsyncIterable<U>
 ```
 
-Accept the source iterator, yielding a common value to all current consumers. There is no buffering or queueing - if an asynchronous consumer takes a long time to handle a value, it might miss some consumed by other consumers. When it next calls next(), it is given the most recent value it missed straight away (or, if it missed none, it waits for the next one), so every consumer stays as up to date as possible and always receives the final value. A consumer that starts later waits for the next value. It is suitable for providing things like mousemove and scroll events, where a slow, asynchronous consumer does not want to process every value in turn, but simply wants to keep up to date when the value changes. If you need to buffer events, consider using a collection of `queueIterableIterator`s.
+Shares one async iterable between several consumers, so every consumer gets every value.
 
-By default, AsyncGenerators, if given more than one consumer, will yield sequential values to each consumer*. Use `multi` if you need all consumers to receive a value.
-> (* actually, this is entirely dependent on how the async iterator is implemented. It is the default behaviour of an `async function*`, but an iterator is free to produce results in whatever manner it pleases to multiple consumers. Of couse if you call a generator function multiple times, each will return a new iterator that yields all values to it'#s sole consumer).
+AI-UI's async iterables behave like standard async generators. An async generator, and the result of `merge`, `combine` or any helper (`map`, `filter`...), is a single iteration. If several consumers read one, they share it:
+
+* Each value goes to only one consumer (with consumers that run at the same speed, they take turns).
+* The first consumer to stop (a `break`, a `return()`, or its element being removed) stops the iteration for all of them.
+
+The standard way to give two consumers every value is to create the source twice, by calling the generator function again. Often that's expensive or not possible: the source may be a fetch loop, a stream or a set of event listeners. `multi` lets one source, and the chain of helpers built on it, serve several consumers. It starts the source when its first consumer calls `next()`, and stops it when its last consumer stops.
+
+**The rule: if you store a chain in a variable or property so it can be consumed in more than one place, end the chain with `.multi()`.** It isn't needed anywhere else. A chain consumed in one place doesn't need it, and nor does a step in the middle of a chain, because each step has exactly one consumer, the next step.
+
+Iterable properties and the results of `when(...)` are already shared at their root, so they can be consumed in several places as they are. A chain built on one of them is a new, single iteration, so the rule applies to it too. Calling `.multi()` on something already shared does no harm.
 
 ```javascript
-const b = counter3.multi();
-
-// Outputs A0,B0,A1,B1.... note: if the functions in `consume` were asynchronous and slow, not every value will go to the slowest consumer under certain circumstances, but all values will be consumed by at least one of the consumers.
-
-b.consume(n => console.log("A",n));
-b.consume(n => console.log("B",n));
-
-// For comparison, with the `.multi()`
-const c = counter3;
+// Without .multi(): the two consumers share one generator, so each gets only some of the values
+const c = iterableHelpers(count(10));
 c.consume(n => console.log("A",n)); // A0, A2, A4, A6, A8
-c.consume(n => console.log("B",n)); // A1, A3, A5, A7, A9
-// These are evenly distributed by an `async function *` becuase the consumers are synchronous and complete at the same speed
+c.consume(n => console.log("B",n)); // B1, B3, B5, B7, B9
 
+// With .multi(): every consumer gets every value
+const b = iterableHelpers(count(10)).multi();
+b.consume(n => console.log("A",n)); // A0, A1, A2... A9
+b.consume(n => console.log("B",n)); // B0, B1, B2... B9
 ```
+
+`multi` doesn't buffer or queue values:
+
+* A consumer that is still busy handling one value when others arrive is then given the most recent one it missed, straight away. So every consumer stays up to date and always gets the final value, but a slow consumer may skip values in between. This suits things like mousemove and scroll events, or state that is recomputed in full each time. If every consumer must see every value, use a separate `queueIteratableIterator` for each.
+* A consumer that starts late waits for the next value, not the current one.
 
 ## filterMap
 ```typescript

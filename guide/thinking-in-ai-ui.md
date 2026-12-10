@@ -388,20 +388,30 @@ Things that aren't async iterators bound into the layout don't have their lifeti
 
 Async iterators do nothing until something consumes them. AI-UI consumes the ones in the layout, so most code never calls `consume`. Use `.consume(fn)` only for genuine side effects outside the DOM, such as saving to storage, logging, or sending a request. If the side effect is "set a property of an element", bind the property instead (rule 3).
 
-**Only some async iterables can be shared.** `when(...)` results and iterable properties support several consumers, and every consumer receives the values. Async generators, and the iterables returned by the helpers (`map`, `filter`, `merge`, `combine`...), don't. If you use one of those in several places, its values are *shared out* between the consumers, so each place sees only some of them and shows out-of-date values.
+**AI-UI's async iterables behave like standard async generators.** An async generator, and the result of `merge`, `combine` or any helper (`map`, `filter`...), is a single iteration. If several consumers read one, they share it, as they would a generator:
+
+* Each value goes to only one consumer, so each place sees only some of the values, and shows out-of-date ones.
+* The first consumer to stop (a `break`, or its element being removed) stops the iteration for all of them.
+
+**The rule: if you store a chain in a variable or property so it can be consumed in more than one place, end the chain with `.multi()`.** Then every consumer gets every value, and the source stops only when the last consumer does. That's the only place `.multi()` is needed: once, at the end of a stored chain that has several consumers. A chain consumed in one place doesn't need it, and nor does a step in the middle of a chain, because each step has exactly one consumer, the next step.
 
 ```typescript
-// ❌ `selection` is used in three places, so each one gets only some of the updates
+// ❌ `selection` is consumed in two places, so each one gets only some of the updates
 const selection = Iterators.merge(...rows.map(r => r.selected)).map(_ => rows.filter(r => r.selected == true));
 
-// ✅ `.multi()` sends every value to every consumer
+// ✅ The stored chain ends with `.multi()`, so every consumer gets every value
 const selection = Iterators.merge(...rows.map(r => r.selected)).map(_ => rows.filter(r => r.selected == true)).multi();
 
 span(selection.map(s => `${s.length} selected`)),
 button({ disabled: selection.map(s => s.length === 0) }, 'Delete'),
 ```
 
-To use a value in several places, either call `.multi()` on it once, or assign it to an iterable property (rule 6). A consumer that is still busy with one value when the next arrives skips it, which is fine for state that is recomputed in full each time. Calling a helper separately in each place (`this.state.map!(...)` in each) is also fine, because each call creates a separate iterable from a source that can be shared.
+Two kinds of source are already shared at their root, so they can be consumed in several places as they are: iterable properties (rule 6) and `when(...)` results. A chain built on one of them is a new, single iteration, so the rule still applies to it. A stored `this.count.map!(f)` consumed in two places shows the right values in both, but runs `f` once for each consumer. Without `.multi()`, an expensive mapping (such as an API call) is repeated for every consumer. Writing the helper separately in each place (`this.count.map!(...)` in each binding) is fine. A `.multi()` on something that is already shared does no harm.
+
+Two things to know about `.multi()`:
+
+* A consumer that is still busy with one value when others arrive is then given the most recent one it missed. It stays up to date, but may skip values in between, which is fine for state that is recomputed in full each time.
+* A consumer that starts late waits for the next value, not the current one. This doesn't matter for bindings in the layout, which start before anything is produced. But a child created later (for example, on a click) and bound to an existing `.multi()` shows nothing until the next value. If it needs the current value, keep the state in an iterable property, whose current value can be read at any time (for example, to give the child its initial content).
 
 ### 11. Choose the right kind of component
 
@@ -617,7 +627,7 @@ Before finishing an AI-UI component, check that:
 - [ ] Streams, sockets and timers are async generators bound into the layout, with cleanup in `finally`.
 - [ ] Dynamic regions are as small as practical, and don't contain inputs or other long-lived elements that would be recreated.
 - [ ] Iterable primitives are compared with `==` or `.valueOf()`, never tested for truthiness.
-- [ ] A generator or helper result (`map`, `merge`...) used in more than one place has had `.multi()` called on it, or has been assigned to an iterable property.
+- [ ] A chain (a generator, or a `merge`, `combine` or helper result) that is stored and consumed in more than one place ends with `.multi()`, or is assigned to an iterable property. `.multi()` isn't used anywhere else.
 
 ## Writing layouts as HTML with `` html`...` ``
 

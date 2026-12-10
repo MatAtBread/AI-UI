@@ -319,16 +319,21 @@ export function when<S extends WhenParameters>(container: Element, ...sources: S
         });
       }
     };
-    return chainAsync(iterableHelpers(ai));
+    // `ai` is a single iterator, so share it: every consumer gets every event (#67)
+    return chainAsync(iterableHelpers(ai).multi());
   }
 
+  // A `when()` result is shared at its root, like an iterable property: every consumer gets every event (#67).
+  // A single event or element source (from `whenEvent`) is already shared. Anything else (a `merge()` of several
+  // sources, a promise, `@start` or an async iterable passed in) is a single iterator, so it's shared here.
+  const alreadyShared = iterators.length === 1 && sources.every(what => typeof what === 'string' || isElement(what));
   const merged = (iterators.length > 1)
     ? merge(...iterators)
     : iterators.length === 1
       ? iterators[0]
       : (doneImmediately<WhenIteratedType<S>>());
 
-  return chainAsync(iterableHelpers(merged));
+  return chainAsync(alreadyShared ? iterableHelpers(merged) : iterableHelpers(merged).multi());
 }
 
 function containerAndSelectorsMounted(container: Element, selectors?: string[]) {

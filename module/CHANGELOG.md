@@ -7,11 +7,14 @@ Two new `tag()` options, both off by default, so existing code is unaffected unl
 - `latestAssignmentWins`: assigning a value, promise or stream to an attribute or iterable property stops any stream assigned to it earlier, so the most recent assignment wins. By default, a stream assigned with `attributes` carries on alongside a stream assigned later, and overwrites a value assigned later with its next value. See [api-reference.md](../guide/api-reference.md#tag-options-latestassignmentwins) (#64).
 - `logDynamicErrors`: an error that ends dynamic content (a child or an attribute) is always reported with `console.error`, with the element affected. By default, errors are only logged when `globalThis.DEBUG` is set (#66).
 
+The guides now state when `.multi()` is needed. AI-UI's async iterables behave like standard async generators: a generator, or a `merge()`, `combine()` or helper result, is a single iteration, which several consumers share. If you store a chain in a variable or property so it can be consumed in more than one place, end the chain with `.multi()`. That's the only place it's needed. See [thinking-in-ai-ui.md](../guide/thinking-in-ai-ui.md#10-remember-that-iterators-are-lazy-and-use-consume-sparingly) and [iterators.md](../guide/iterators.md#multi). The 0.20.0 notes now include the change this explains, as "Runtime behaviour change" 4 (#67).
+
 This release also fixes the following bugs:
 
 - A dynamic child (an async iterable used as a child) whose value is itself an async iterable (for example, `Iterators.map(queries, q => results(q))`), or a promise resolving to one, now works. Before, the outer iterable was stopped as soon as the inner one first updated, so its later values were never shown. Each inner iterable is now stopped when the outer one yields its next value, and they are all stopped when they are removed from the document (#65).
 - When two streams are assigned to the same attribute of an element (for example, by `el.attributes = { title: a }` and then `el.attributes = { title: b }`), both are now stopped when the element is removed. Before, only the most recent was; the earlier one was left waiting, and its `finally` blocks never ran (#64).
 - With `globalThis.DEBUG` set, an error that ends a dynamic child is now logged, as errors in dynamic attributes already were (#66).
+- Every `when()` result is now shared, as the docs said: each consumer gets every event, and one consumer stopping doesn't stop the others. Before, this was only true of `when()` with a single event or element. With several events (`when('click:#a', 'change:#b')`), `'@ready'`, `'@start'`, a promise or an async iterable, consumers split the events between them, and the first one to stop stopped them all. (#67).
 
 ## 0.20.1
 
@@ -70,8 +73,14 @@ The rest of this section is for whoever (or whatever) is upgrading a codebase. E
 - Adding or setting members still throws, as before.
 - *Who is affected:* only code that inspects `elt.ids` with these functions.
 
+**4. A `merge()` or `combine()` result shared by several consumers splits its values between them (#67).**
+- *Before:* every consumer waiting at the time got the same value, but only the first. Later values reached no consumer at all, so code that shared one without `.multi()` only appeared to work.
+- *Now:* a `merge()` or `combine()` result, and any chain of helpers built on one, behaves like a standard async generator. Each value goes to only one consumer, and the first consumer to stop (by `break`, `return()`, or its element being removed) stops it for all of them, as before.
+- *Who is affected:* code that stores a `merge()` or `combine()` result, or a chain built on one (for example, `const s = Iterators.merge(a, b).map(f)`), and consumes it in more than one place. The symptom is that some places show a value and others don't, or show an out-of-date one.
+- *What to do:* end the stored chain with `.multi()`: `const s = Iterators.merge(a, b).map(f).multi()`. See the rule in [thinking-in-ai-ui.md](../guide/thinking-in-ai-ui.md#10-remember-that-iterators-are-lazy-and-use-consume-sparingly).
+
 **No action needed.** These changed internally, and their visible behaviour is identical, including existing quirks:
-- **`merge()` and `combine()`:** they no longer leak memory while a source is slow. Ordering, return values and error handling are unchanged.
+- **`merge()` and `combine()`:** they no longer leak memory while a source is slow. Ordering, return values and error handling are unchanged, but see item 4 for several consumers of one result.
 - **`when()` selectors:** matching walks up from the event target. A nested match still pushes the same event once for each matching ancestor.
 - **Duplicate checks:** checking for repeated values in an iterable property's queue takes constant time.
 - **Child node creation:** `Node` and string children take a faster path.
